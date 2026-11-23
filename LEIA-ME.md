@@ -57,8 +57,8 @@ chaves de API do Google, como a que está no `firebase-config.js`. No Firebase p
 definição: ela identifica o projeto, e quem protege os dados são as regras do Firestore. Quando o aviso
 aparecer, use a opção de permitir o envio (*Allow secret*, com o motivo *It's used in tests* ou *False positive*).
 
-**Limites do envio pela web:** até 25 MiB por arquivo e 100 arquivos por vez. O pacote tem 19 arquivos,
-o maior com cerca de 570 KB.
+**Limites do envio pela web:** até 25 MiB por arquivo e 100 arquivos por vez. O pacote tem 18 arquivos,
+o maior com cerca de 650 KB.
 
 > Com o repositório público, qualquer pessoa com o endereço vê o código e a lista de temas do cronograma,
 > mas **não** o seu progresso, que fica protegido no Firebase.
@@ -84,12 +84,39 @@ Depois faça o login: o progresso restaurado é enviado para a nuvem.
 
 ---
 
-## Anki (opcional, no computador)
+## Anki (opcional)
 
-O app lê do Anki de computador quantos cartões de cada tema estão vencidos e quantos você revisou na semana.
-Quando o baralho de um tema zera e houve revisão desde sábado, a revisão de flashcards daquele tema é marcada
-sozinha. As contagens chegam ao celular pela sincronização.
+O app lê do Anki quantos cartões de cada tema estão vencidos e quantos você revisou na semana. Quando o baralho de
+um tema zera e houve revisão desde sábado, a revisão de flashcards daquele tema é marcada sozinha. Basta ativar a
+leitura em **um** aparelho: as contagens chegam aos outros pela sincronização.
 
+Em **Dados → Anki** → marque **Ler do Anki neste aparelho** e escolha de onde ler:
+
+### AnkiDroid neste aparelho (pasta) — sem computador
+Requer Chrome 132 ou mais novo no Android (veja em *Configurações → Sobre o Chrome*).
+1. Toque em **Conectar pasta do AnkiDroid** e escolha **Armazenamento interno › AnkiDroid**
+   (o AnkiDroid do F-Droid guarda a coleção ali). O app só lê; nunca altera a sua coleção.
+2. A primeira leitura já associa os baralhos às aulas; confira em **Ver associações**.
+3. Depois, o app lê ao abrir, ao voltar do AnkiDroid e ao tocar em **Ler do Anki** no topo da semana.
+   O Chrome pode pedir para confirmar o acesso à pasta de novo depois que o app é fechado: é só permitir.
+
+Revisões feitas com o AnkiDroid ainda aberto entram na leitura. Se a coleção não estiver na pasta, o app usa o
+backup mais recente do AnkiDroid (pasta *backup*), que pode estar algumas horas atrasado.
+Se o seletor não deixar escolher a pasta, ou aparecer "Reconecte a pasta do AnkiDroid", toque em
+**Pasta conectada · trocar** e escolha a pasta de novo.
+
+### Arquivo exportado do Anki — funciona em qualquer aparelho
+1. No AnkiDroid: **⋮ → Exportar coleção** (sem mídia) → compartilhe com **Estudos**. O app abre e lê o arquivo.
+   Também dá para salvar o arquivo e tocar em **Importar do Anki** (topo da semana) ou **Escolher arquivo
+   exportado** (Dados → Anki). No Anki do computador: *Arquivo → Exportar → Coleção do Anki (.colpkg)*.
+2. Servem `.colpkg` e `.anki2`, inclusive os backups automáticos do AnkiDroid. Um `.apkg` (pacote de um
+   baralho) atualiza só as aulas dos baralhos que ele contém; exportado sem agendamento, ele é recusado
+   (não tem o histórico de revisões).
+3. Um arquivo mais antigo que a última leitura é ignorado, para não desfazer dados mais novos.
+
+*Estudos* só aparece na lista de compartilhamento com o app instalado (Instalar app), não numa aba do navegador.
+
+### Anki no computador (AnkiConnect)
 1. No Anki do computador: **Ferramentas → Complementos → Obter complementos** → código **`2055492159`**
    (AnkiConnect) → reinicie o Anki.
 2. **Ferramentas → Complementos → AnkiConnect → Configuração.** Na linha `"webCorsOriginList"`, acrescente o
@@ -98,21 +125,28 @@ sozinha. As contagens chegam ao celular pela sincronização.
    "webCorsOriginList": ["http://localhost", "https://SEU-USUARIO.github.io"],
    ```
    Salve e reinicie o Anki.
-3. No app, **no computador**: **Dados → Anki** → marque **Ler do Anki neste aparelho** → **Associar baralhos**.
-   O app compara os nomes dos seus baralhos com as aulas do cronograma e sugere as associações.
-   Confira em **Ver associações**: aulas em amarelo estão sem baralho, e dá para remover (✕) ou adicionar baralhos.
+3. No app, **no computador**: escolha *Anki no computador* → **Testar conexão** → **Associar baralhos**.
 4. Se o Chrome ou o Edge perguntarem se a página pode acessar outros apps e serviços deste dispositivo, permita.
 
-Com o Anki aberto, o app lê as contagens ao abrir, a cada 5 minutos e ao tocar em **Ler contagens agora**.
+Com o Anki aberto, o app lê as contagens ao abrir, a cada 5 minutos e ao tocar em **Ler do Anki agora**.
+Revisões feitas no AnkiDroid entram nessa conta só depois que o AnkiDroid e o Anki do computador sincronizarem
+com o AnkiWeb.
 
-**Marcação automática e manual**
+### Um aparelho lê por vez
+Se a leitura estiver ligada em mais de um aparelho (por exemplo, AnkiConnect no computador e a pasta no tablet),
+só o último que leu **à mão** (botão *Ler do Anki*, arquivo importado ou compartilhado) continua lendo sozinho.
+Os outros mostram "Contagens lidas no …" e não leem automaticamente; tocar em *Ler do Anki* num deles passa a
+vez para ele. Isso evita que duas coleções ainda não sincronizadas marquem e desmarquem as revisões.
+Desligar *Ler do Anki neste aparelho* libera a vez.
+
+### Associações e marcação
+- **Associar baralhos** compara os nomes dos seus baralhos com as aulas do cronograma. Em **Ver associações**,
+  aulas em amarelo estão sem baralho, e dá para remover (✕) ou adicionar baralhos.
 - Revisão marcada pelo Anki aparece como *pelo Anki* nos concluídos. Se uma leitura posterior mostrar cartões
   vencidos de novo naquele baralho, ela volta para as pendências; quando zerar, é marcada outra vez.
 - Você sempre pode marcar (✓) ou desmarcar (✕) à mão. Marcou à mão: o app não desmarca sozinho.
   Desmarcou à mão: o app só volta a marcar depois que você revisar novos cartões daquele baralho.
 - Na aba **Mapa**, os botões **+** e **−** de cada matéria avançam ou recuam uma etapa da escada.
-Revisões feitas no AnkiDroid entram na conta depois que o AnkiDroid e o Anki do computador sincronizarem com o AnkiWeb.
-No celular, deixe **Ler do Anki neste aparelho** desligado; nas revisões aparece o atalho **Abrir AnkiDroid**.
 
 ## Semana do extensivo
 
@@ -174,7 +208,15 @@ No primeiro acesso de cada semana, se houver aulas bônus na agenda, o app pergu
 5. Sem internet não há verificação: a versão instalada continua funcionando normalmente.
 
 O progresso não é afetado: ele fica guardado no aparelho e no Firebase, separado do código.
-Em **Dados → Versão e atualizações** você vê a versão instalada e pode verificar manualmente.
+
+**Ícone do app instalado.** O Chrome só troca o ícone de um app já instalado quando o arquivo do ícone muda de
+nome (a partir da 1.8 os ícones são `icone-*-v2.png`) e, mesmo assim, no tempo dele:
+- *Computador (Chrome 144+)*: menu **⋮** do app → **Revisar atualização do app** (aparece quando há ícone novo)
+  → **Atualizar**. Se não aparecer, desinstale e instale de novo pelo navegador; o progresso volta pelo login.
+- *Android*: o Chrome confere o app instalado ao abri-lo (no máximo uma vez por dia) e só aplica a troca com
+  o app fechado, o aparelho **carregando** e no **Wi-Fi**; pode levar alguns dias. Para adiantar: digite
+  `about://webapks` na barra do Chrome, toque em **Update** no *Planejamento de Estudos*, feche o app e deixe o
+  aparelho carregando no Wi-Fi por alguns minutos (o estado passa de *Pending* para *Successful*).
 
 ## Limitações conhecidas
 
@@ -191,6 +233,7 @@ Em **Dados → Versão e atualizações** você vê a versão instalada e pode v
 |---|---|
 | `index.html`, `app.js` | o aplicativo |
 | `vendor/react.js` | biblioteca React, incluída para funcionar offline |
+| `vendor/anki-leitor.js`, `vendor/sql-wasm.*` | leitura da coleção do Anki no próprio aparelho (sql.js 1.12) |
 | `sw.js` | funcionamento offline e controle de versões |
 | `version.json` | versão publicada (usada para detectar atualizações) |
 | `firebase-config.js` | configuração do seu projeto Firebase |

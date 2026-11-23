@@ -1,5 +1,5 @@
 const { useState, useEffect, useMemo, useCallback, useRef } = React;
-const APP_VERSION = "1.7.1";
+const APP_VERSION = "1.8.0";
 
 /* ============================================================
    PLANEJAMENTO DE ESTUDOS — residência 2027
@@ -42,10 +42,11 @@ const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); retu
 const diffDays = (a, b) => Math.round((parse(b) - parse(a)) / 86400000);
 // "hoje" sempre no horário de São Paulo, qualquer que seja o fuso do aparelho
 const FUSO = "America/Sao_Paulo";
-const hojeISO = () => {
-  try { return new Intl.DateTimeFormat("en-CA", { timeZone: FUSO, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()); }
-  catch { return iso(new Date()); }
-};
+const hojeISO = () => dataISO(Date.now());
+function dataISO(ms) {
+  try { return new Intl.DateTimeFormat("en-CA", { timeZone: FUSO, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms)); }
+  catch { return iso(new Date(ms)); }
+}
 const fmt = (s) => parse(s).toLocaleDateString("pt-BR", { day: "2-digit", month: "short" });
 const fmtCurto = (s) => parse(s).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
 // a semana de estudo começa no sábado, acompanhando a liberação das aulas do Medcurso
@@ -682,6 +683,19 @@ function useSync() {
    ============================================================ */
 const ANKI_LOCAL = "estudos:anki-local";
 const ANKI_PADRAO = { ativo: false, url: "http://127.0.0.1:8765", baralhos: [] };
+// de onde vêm as contagens neste aparelho: pasta do AnkiDroid, arquivo exportado ou AnkiConnect (computador).
+// Quem já usava o AnkiConnect (ativo, sem fonte gravada) continua com ele.
+const ehMovel = () => /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || "");
+const fonteAnki = (loc) => loc.fonte || (loc.ativo || !ehMovel() ? "conectar" : temPasta() ? "pasta" : "arquivo");
+// Um aparelho lê o Anki por vez (cfg.ankiLeitor, sincronizado): duas coleções fora de sincronia (AnkiDroid já
+// revisado × Anki do computador ainda não) fariam as revisões serem marcadas e desmarcadas alternadamente.
+// Leituras automáticas só acontecem no aparelho da vez; ler à mão em outro aparelho passa a vez para ele.
+const APARELHO = "estudos:aparelho";
+const idAparelho = () => { let id = lsGet(APARELHO); if (!id) { id = Math.random().toString(36).slice(2, 10) + Date.now().toString(36); lsSet(APARELHO, id); } return id; };
+const nomeAparelho = () => { const u = navigator.userAgent || "";
+  return /Android/i.test(u) ? (/Mobile/i.test(u) ? "celular Android" : "tablet Android") : /iPhone/i.test(u) ? "iPhone" : /iPad/i.test(u) ? "iPad"
+    : /Windows/i.test(u) ? "computador Windows" : /Mac/i.test(u) ? "Mac" : "computador"; };
+const outroLeitor = (cfg) => (cfg.ankiLeitor && cfg.ankiLeitor.id && cfg.ankiLeitor.id !== idAparelho() ? cfg.ankiLeitor : null);
 const ankiLocal = () => { try { return { ...ANKI_PADRAO, ...JSON.parse(lsGet(ANKI_LOCAL) || "{}") }; } catch { return { ...ANKI_PADRAO }; } };
 const salvarAnkiLocal = (o) => lsSet(ANKI_LOCAL, JSON.stringify(o));
 
@@ -721,6 +735,133 @@ const Anki = {
       out[id] = { total: val(res[3 * i]).length, pend: val(res[3 * i + 1]).length, rev: val(res[3 * i + 2]).length, em: agora };
     });
     return out;
+  },
+};
+
+// ---------- coleção do Anki lida no próprio aparelho: pasta do AnkiDroid ou arquivo exportado ----------
+// O leitor (sql.js + vendor/anki-leitor.js) só é carregado quando usado. Só lê: nunca grava na coleção.
+const temPasta = () => typeof window !== "undefined" && "showDirectoryPicker" in window;
+const PASTA_NOME = "estudos:pasta-anki", PASTA_TRAVA = "estudos:pasta-anki-trava";
+const Guarda = {   // IndexedDB mínimo: guarda o acesso à pasta entre aberturas do app
+  abrir() { return new Promise((ok, erro) => { const r = indexedDB.open("estudos-anki", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("k"); r.onsuccess = () => ok(r.result); r.onerror = () => erro(r.error); }); },
+  async ler(k) { const db = await this.abrir(); return new Promise((ok, erro) => {
+    const r = db.transaction("k").objectStore("k").get(k); r.onsuccess = () => ok(r.result); r.onerror = () => erro(r.error); }); },
+  async gravar(k, v) { const db = await this.abrir(); return new Promise((ok, erro) => {
+    const t = db.transaction("k", "readwrite"); t.objectStore("k").put(v, k); t.oncomplete = () => ok(); t.onerror = () => erro(t.error); }); },
+};
+const AnkiLocal = {
+  _libs: null,
+  carregar() {
+    if (!this._libs) this._libs = (async () => {
+      const script = (src) => new Promise((ok, erro) => { const el = document.createElement("script"); el.src = src; el.onload = ok;
+        el.onerror = () => erro(new Error("Não foi possível carregar o leitor do Anki.")); document.head.appendChild(el); });
+      if (!window.initSqlJs) await script("./vendor/sql-wasm.js");
+      if (!window.AnkiLeitor) await script("./vendor/anki-leitor.js");
+      return { SQL: await window.initSqlJs({ locateFile: (f) => "./vendor/" + f }), L: window.AnkiLeitor };
+    })().catch((e) => { this._libs = null; throw e; });
+    return this._libs;
+  },
+  // descompacta (deflate) com teto de tamanho: um pacote corrompido ou malicioso não esgota a memória do aparelho
+  async inflar(b) {
+    const leitor = new Blob([b]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader(), partes = [];
+    let n = 0;
+    for (;;) {
+      const { done, value } = await leitor.read(); if (done) break;
+      n += value.length;
+      if (n > 1 << 30) { leitor.cancel().catch(() => {}); throw new Error("Pacote grande demais para este aparelho."); }
+      partes.push(value);
+    }
+    const out = new Uint8Array(n); let o = 0;
+    partes.forEach((p) => { out.set(p, o); o += p.length; });
+    return out;
+  },
+  _pasta: null,   // acesso à pasta nesta sessão
+  async conectarPasta() {
+    const h = await window.showDirectoryPicker({ id: "ankidroid", mode: "read" });
+    this._pasta = h; lsSet(PASTA_NOME, h.name); lsSet(PASTA_TRAVA, "");
+    try { await Guarda.gravar("pasta", h); } catch { /* sem guardar: pede a pasta de novo na próxima abertura */ }
+    return h.name;
+  },
+  nomePasta: () => lsGet(PASTA_NOME) || "",
+  // Recupera o acesso guardado. Se a recuperação derrubar a página (navegador com falha nisso), a marca fica
+  // gravada e as próximas aberturas não tentam de novo sozinhas: pedem para reconectar a pasta.
+  async pasta() {
+    if (this._pasta) return this._pasta;
+    if (lsGet(PASTA_TRAVA) === "1") throw Object.assign(new Error("Reconecte a pasta do AnkiDroid em Dados › Anki (a última tentativa de abri-la falhou)."), { semPermissao: true });
+    if (!lsGet(PASTA_NOME)) return null;
+    // uma recuperação por vez (duas ao mesmo tempo veriam a trava uma da outra)
+    if (!this._recuperando) this._recuperando = (async () => {
+      lsSet(PASTA_TRAVA, "1");
+      try { this._pasta = (await Guarda.ler("pasta")) || null; } finally { lsSet(PASTA_TRAVA, ""); }
+      return this._pasta;
+    })().finally(() => { this._recuperando = null; });
+    return this._recuperando;
+  },
+  // pedir = true só quando você toca no botão (o navegador só mostra o pedido de permissão nesse caso).
+  // anterior: assinatura (data e tamanho dos arquivos) da última leitura; se nada mudou, não relê.
+  async lerPasta(pedir, anterior) {
+    const h = await this.pasta().catch((e) => { if (e.semPermissao) throw e; return null; });
+    if (!h) throw new Error("Conecte a pasta do AnkiDroid em Dados › Anki.");
+    let perm = await h.queryPermission({ mode: "read" });
+    if (perm !== "granted" && pedir) perm = await h.requestPermission({ mode: "read" });
+    if (perm !== "granted") throw Object.assign(new Error("Toque em “Ler do Anki” para liberar a leitura da pasta."), { semPermissao: true });
+    const alca = async (dir, nome) => { try { return await dir.getFileHandle(nome); } catch { return null; } };
+    const arq = async (a) => { try { return a ? await a.getFile() : null; } catch { return null; } };
+    const marca = (...fs) => fs.map((f) => (f ? f.lastModified + "/" + f.size : "-")).join(":");
+    for (let tentativa = 1; ; tentativa++) {
+      try {
+        let dir = h, colA = await alca(h, "collection.anki2");
+        if (!colA) { try { dir = await h.getDirectoryHandle("AnkiDroid"); colA = await alca(dir, "collection.anki2"); } catch {} }
+        if (colA) {
+          const walA = await alca(dir, "collection.anki2-wal");
+          const col = await colA.getFile(), wal = await arq(walA), assinatura = marca(col, wal);
+          if (anterior && assinatura === anterior) return { inalterado: true, assinatura };
+          const principal = new Uint8Array(await col.arrayBuffer()), w = wal ? new Uint8Array(await wal.arrayBuffer()) : null;
+          // o AnkiDroid pode ter gravado entre a leitura do banco e a do -wal: confere e, se mudou, lê de novo
+          if (marca(await arq(colA), await arq(walA)) !== assinatura) {
+            if (tentativa < 3) continue;
+            throw new Error("A coleção estava sendo gravada pelo AnkiDroid. Tente de novo em instantes.");
+          }
+          return { arquivos: { principal, wal: w }, quando: Date.now(), origem: "pasta do AnkiDroid", assinatura };
+        }
+        // sem a coleção (pasta errada ou bloqueada): usa o backup automático mais recente
+        let melhor = null;
+        try { const bk = await dir.getDirectoryHandle("backup");
+          for await (const [nome, fh] of bk.entries()) if (fh.kind === "file" && /\.colpkg$/i.test(nome)) {
+            const f = await fh.getFile(); if (!melhor || f.lastModified > melhor.lastModified) melhor = f; } } catch {}
+        if (!melhor) throw new Error("Não encontrei a coleção nessa pasta. Conecte a pasta “AnkiDroid” (Armazenamento interno › AnkiDroid).");
+        const assinatura = "backup:" + melhor.name + ":" + marca(melhor);
+        if (anterior && assinatura === anterior) return { inalterado: true, assinatura };
+        return { arquivos: { principal: new Uint8Array(await melhor.arrayBuffer()) }, quando: Math.min(melhor.lastModified, Date.now()),
+          origem: "backup do AnkiDroid", assinatura };
+      } catch (e) {
+        // arquivo alterado durante a leitura (o Chrome recusa ler): espera um pouco e tenta de novo
+        if (e && e.name === "NotReadableError") {
+          if (tentativa < 3) { await new Promise((ok) => setTimeout(ok, 400)); continue; }
+          throw new Error("A coleção estava sendo gravada pelo AnkiDroid. Tente de novo em instantes.");
+        }
+        throw e;
+      }
+    }
+  },
+  // data do arquivo no futuro (relógio errado, cópia estranha) vira "agora": senão travaria as leituras seguintes
+  async lerArquivo(f) {
+    const agora = Date.now();
+    return { arquivos: { principal: new Uint8Array(await f.arrayBuffer()) }, quando: Math.min(f.lastModified || agora, agora),
+      origem: "arquivo exportado", parcial: /\.apkg$/i.test(f.name || "") };
+  },
+  // abre a coleção, lista os baralhos e conta por aula; mapaPara(baralhos) decide o mapa (associa na 1ª vez)
+  async processar(leitura, mapaPara) {
+    const { SQL, L } = await this.carregar();
+    const col = await L.abrir(SQL, leitura.arquivos, this.inflar);
+    leitura.arquivos = null;
+    try {
+      if (!L.temAgendamento(col)) throw new Error("Este arquivo não tem o histórico de revisões (exportado sem agendamento). No AnkiDroid, use ⋮ › Exportar coleção.");
+      const baralhos = L.nomesFolha(col), mapa = mapaPara(baralhos), dia = dataISO(leitura.quando);
+      const dias = Math.min(365, diffDays(sabado(dia), dia) + 1);
+      return { baralhos, mapa, contagens: L.contar(col, mapa, dias, leitura.quando) };
+    } finally { col.db.close(); }
   },
 };
 
@@ -1134,28 +1275,97 @@ function App() {
     });
   }, [segAtual, cfg.semanasAdiamentoBonus, marcarPerguntado]);
 
-  // leitura do Anki (só no aparelho em que ela foi ativada)
+  // leitura do Anki (só no aparelho em que ela foi ativada; as contagens chegam aos outros pela sincronização)
   const [ankiMsg, setAnkiMsg] = useState("");
-  const lerAnki = useCallback(async () => {
-    const loc = ankiLocal();
-    if (!loc.ativo) return false;
-    const mapa = atual.current.cfg.ankiMapa || {};
-    if (!Object.keys(mapa).some((k) => (mapa[k] || []).length)) { setAnkiMsg("Nenhum baralho associado ainda."); return false; }
-    try {
-      const dias = Math.min(365, diffDays(sabado(hojeISO()), hojeISO()) + 1);
-      const r = await Anki.ler(loc.url, mapa, dias);
-      setAnki((a) => ({ ...a, ...r }));
-      setAnkiMsg("Última leitura do Anki: " + horaCurta(Date.now()) + ".");
-      return true;
-    } catch (e) { setAnkiMsg(e.message); return false; }
-  }, []);
+  const [locAnki, setLocAnkiEstado] = useState(ankiLocal);
+  const setLocAnki = useCallback((o) => { const n = { ...ankiLocal(), ...o }; salvarAnkiLocal(n); setLocAnkiEstado(n); }, []);
+  const ankiEmCurso = useRef(null), ankiUltima = useRef({ fim: 0, assinatura: null, em: 0 });
+  // opc.manual: tocou no botão (pode pedir permissão; passa a vez de leitura para este aparelho)
+  // opc.arquivo: arquivo escolhido ou compartilhado
+  const lerAnki = useCallback(async (opc = {}) => {
+    const explicito = !!(opc.manual || opc.arquivo);
+    // uma leitura por vez: a automática desiste; a pedida espera a que está em andamento
+    while (ankiEmCurso.current) { if (!explicito) return false; await ankiEmCurso.current.catch(() => {}); }
+    const tarefa = (async () => {
+      const loc = ankiLocal(), fonte = opc.arquivo ? "arquivo" : fonteAnki(loc), cfg0 = atual.current.cfg;
+      if (!loc.ativo && !opc.arquivo) return false;
+      if (fonte === "arquivo" && !opc.arquivo) return false;   // arquivo: só quando você escolhe um
+      if (!explicito && outroLeitor(cfg0)) return false;        // outro aparelho está lendo o Anki
+      const u = ankiUltima.current;
+      if (!explicito && Date.now() - u.fim < (fonte === "conectar" ? 60e3 : 5e3)) return false;
+      try {
+        let r, quando = Date.now(), origem = "AnkiConnect", parcial = false;
+        if (fonte === "conectar") {
+          const mapa = cfg0.ankiMapa || {};
+          if (!Object.keys(mapa).some((k) => (mapa[k] || []).length)) { setAnkiMsg("Nenhum baralho associado ainda."); return false; }
+          r = await Anki.ler(loc.url, mapa, Math.min(365, diffDays(sabado(hojeISO()), hojeISO()) + 1));
+        } else {
+          if (explicito) setAnkiMsg("Lendo a coleção do Anki…");
+          // pasta sem mudança desde a última leitura (há menos de 10 min): nada a fazer
+          const anterior = !explicito && Date.now() - u.em < 10 * 60e3 ? u.assinatura : null;
+          const leitura = opc.arquivo ? await AnkiLocal.lerArquivo(opc.arquivo) : await AnkiLocal.lerPasta(!!opc.manual, anterior);
+          if (leitura.inalterado) return false;
+          const atualMapa = atual.current.cfg.ankiMapa || {};
+          const tinhaMapa = Object.values(atualMapa).some((l) => (l || []).length);
+          const res = await AnkiLocal.processar(leitura, (nomes) => (tinhaMapa ? atualMapa : associarAutomatico(atual.current.blocos, nomes)));
+          parcial = !!leitura.parcial;
+          // associação automática: só é gravada com a coleção inteira e com a nuvem já recebida (senão poderia
+          // substituir, na sincronização, a associação ajustada em outro aparelho)
+          const nuvemEmDia = Sync.user ? !Sync._mesclar && !!Sync._ultimo : Sync.status === "local" || Sync.status === "deslogado";
+          if (!tinhaMapa && !parcial && nuvemEmDia) setCfg((c) => ({ ...c, ankiMapa: res.mapa }));
+          setLocAnki({ ...(parcial ? {} : { baralhos: res.baralhos }), ...(opc.arquivo && !loc.ativo ? { ativo: true, fonte: "arquivo" } : {}) });
+          if (leitura.assinatura) ankiUltima.current = { ...ankiUltima.current, assinatura: leitura.assinatura, em: Date.now() };
+          r = res.contagens; quando = leitura.quando; origem = leitura.origem;
+        }
+        // leitura mais antiga (arquivo velho) não sobrescreve uma mais nova; data no futuro já gravada não vale
+        const limite = Date.now() + 5 * 60e3, ant = atual.current.anki || {};
+        const vale = (a, k) => !a[k] || !(a[k].em <= limite) || !(a[k].em > r[k].em);
+        const chaves = Object.keys(r), novas = chaves.filter((k) => vale(ant, k));
+        if (chaves.length && !novas.length) {
+          const recente = Math.max(...chaves.map((k) => ant[k].em));
+          setAnkiMsg(`Este arquivo é de ${horaCurta(quando)}, anterior à última leitura (${horaCurta(recente)}): nada mudou.`);
+          return false;
+        }
+        setAnki((a) => { const n = { ...a }; Object.keys(r).forEach((k) => { if (vale(a, k)) n[k] = r[k]; }); return n; });
+        // este aparelho passa a ser o da vez (automática: só se ninguém estava; pedida: sempre)
+        const dono = atual.current.cfg.ankiLeitor;
+        if (!dono || (explicito && dono.id !== idAparelho())) setCfg((c) => ({ ...c, ankiLeitor: { id: idAparelho(), nome: nomeAparelho() } }));
+        setAnkiMsg(parcial
+          ? `Pacote de baralho (.apkg): atualizadas só as ${novas.length} aulas dos baralhos dele. Para todas, exporte a coleção (.colpkg).`
+          : `Última leitura (${origem}): ${horaCurta(quando)}.`);
+        return true;
+      } catch (e) {
+        if (e.semPermissao && !opc.manual) setAnkiMsg(/Reconecte/.test(e.message) ? e.message : "Toque em “Ler do Anki” para atualizar as contagens.");
+        else setAnkiMsg(e.name === "AbortError" ? "Leitura cancelada." : e.message);
+        return false;
+      } finally { ankiUltima.current = { ...ankiUltima.current, fim: Date.now() }; }
+    })();
+    ankiEmCurso.current = tarefa;
+    try { return await tarefa; } finally { if (ankiEmCurso.current === tarefa) ankiEmCurso.current = null; }
+  }, [setLocAnki]);
   useEffect(() => {
     if (!pronto) return;
-    lerAnki();
-    const t = setInterval(() => { if (document.visibilityState === "visible") lerAnki(); }, 5 * 60 * 1000);
+    if (!/[?&]anki-compartilhado/.test(location.search)) lerAnki();   // aberto pelo compartilhamento: lê o arquivo recebido
+    // AnkiConnect: a cada 5 min; pasta do AnkiDroid: ao abrir e ao voltar para o app (por exemplo, vindo do AnkiDroid)
+    const t = setInterval(() => { if (document.visibilityState === "visible" && fonteAnki(ankiLocal()) === "conectar") lerAnki(); }, 5 * 60 * 1000);
     const v = () => { if (document.visibilityState === "visible") lerAnki(); };
     document.addEventListener("visibilitychange", v);
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", v); };
+  }, [pronto, lerAnki]);
+  // arquivo compartilhado com o app (AnkiDroid › Exportar › compartilhar): o service worker o guarda e abre o app
+  useEffect(() => {
+    if (!pronto || !/[?&]anki-compartilhado/.test(location.search)) return;
+    history.replaceState(null, "", location.pathname);
+    (async () => {
+      try {
+        const c = await caches.open("anki-compartilhado"), r = await c.match("./arquivo");
+        if (!r) return;
+        const f = new File([await r.blob()], decodeURIComponent(r.headers.get("x-nome") || "anki"),
+          { lastModified: Number(r.headers.get("x-data")) || Date.now() });
+        await c.delete("./arquivo");
+        setAba("semana"); lerAnki({ arquivo: f, manual: true });
+      } catch (e) { setAnkiMsg(e.message); }
+    })();
   }, [pronto, lerAnki]);
 
   // Mantém as revisões de flashcards de acordo com o Anki, nos dois sentidos:
@@ -1207,13 +1417,15 @@ function App() {
       <div style={{ padding: "0 14px 96px" }}>
         {aba === "semana" && <Semana plano={plano} cfg={cfg} registro={registro} segAtual={segAtual} concluir={concluir}
           desfazer={desfazer} anki={anki} trocarBonus={trocarBonus} manterBonus={marcarPerguntado} bonusAdiado={bonusAdiado}
-          abrirManter={regAtual ? () => setManterAberto(true) : null} />}
+          abrirManter={regAtual ? () => setManterAberto(true) : null}
+          leitorAnki={locAnki.ativo ? { fonte: fonteAnki(locAnki), msg: ankiMsg, ler: lerAnki, dono: (outroLeitor(cfg) || {}).nome } : null} />}
         {aba === "plano" && <PlanoSemanal plano={plano} segAtual={segAtual} cfg={cfg} />}
         {aba === "bonus" && <Bonus bonus={bonus} cfg={cfg} setCfg={setCfg}
           toggle={(id) => setBonus((bs) => bs.map((x) => x.id === id ? { ...x, feito: !x.feito } : x))} />}
         {aba === "mapa" && <Mapa blocos={blocos} recuar={recuar} avancar={avancar} cfg={cfg} adiados={adiados} />}
         {aba === "dados" && <Dados estado={atual.current} aplicarEstado={aplicarEstado} setCfg={setCfg} setBlocos={setBlocos}
-          setAdiados={setAdiados} plano={plano} hoje={hoje} sync={sync} lerAnki={lerAnki} ankiMsg={ankiMsg} />}
+          setAdiados={setAdiados} plano={plano} hoje={hoje} sync={sync} lerAnki={lerAnki} ankiMsg={ankiMsg}
+          locAnki={locAnki} setLocAnki={setLocAnki} />}
       </div>
       <nav style={{ position: "fixed", bottom: 0, left: 0, right: 0, display: "flex", background: C.surface, borderTop: `1px solid ${C.line}`, zIndex: 20 }}>
         {abas.map(([k, l]) => (
@@ -1307,6 +1519,24 @@ function Caixa({ valor, rot }) {
     <div style={{ fontFamily: SERIF, fontSize: 20, lineHeight: 1 }}>{valor}</div>
     <div style={{ fontSize: 10, color: C.ink2, marginTop: 4, lineHeight: 1.2 }}>{rot}</div>
   </div>);
+}
+
+/* ---------- leitura do Anki com um toque (aba Semana) ---------- */
+// pasta/AnkiConnect: lê na hora · arquivo: abre o seletor para escolher a exportação
+function BarraAnki({ fonte, msg, ler, dono }) {
+  const entrada = useRef(null); const [lendo, setLendo] = useState(false);
+  const executar = async (opc) => { setLendo(true); try { await ler({ manual: true, ...opc }); } finally { setLendo(false); } };
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 10, background: C.surface, borderRadius: 10, padding: "8px 10px", margin: "2px 0 10px" }}>
+      <span role="status" aria-live="polite" style={{ flex: 1, fontSize: 11.5, color: C.ink2, lineHeight: 1.4 }}>
+        {msg || (dono ? `Contagens lidas no ${dono}. “Ler do Anki” passa a ler por este aparelho.` : "Revisões de flashcards conferidas pelo Anki.")}</span>
+      <button disabled={lendo} onClick={() => (fonte === "arquivo" ? entrada.current.click() : executar())}
+        style={{ ...BOTAO2, padding: "6px 11px", fontSize: 12.5, whiteSpace: "nowrap", borderColor: C.rev, color: C.rev }}>
+        {lendo ? "Lendo…" : fonte === "arquivo" ? "Importar do Anki" : "Ler do Anki"}</button>
+      <input ref={entrada} type="file" style={{ display: "none" }}
+        onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; if (f) executar({ arquivo: f }); }} />
+    </div>
+  );
 }
 
 /* ---------- VIRADA DA SEMANA: o que ficou sem marcar e o que manter ---------- */
@@ -1464,7 +1694,7 @@ function TrocaBonus({ itens, aberto, setAberto, trocar, manter, perguntado }) {
   );
 }
 
-function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, anki, trocarBonus, manterBonus, bonusAdiado, abrirManter }) {
+function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, anki, trocarBonus, manterBonus, bonusAdiado, abrirManter, leitorAnki }) {
   const [trocaAberta, setTrocaAberta] = useState(false);
   const s = registro[segAtual] || { planejados: [], feitos: [] };
   const feitos = new Set(s.feitos);
@@ -1502,6 +1732,7 @@ function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, anki, troc
         {(() => { const n = (sem ? sem.itens : []).filter((i) => i.fixado).length;
           return n ? `${n} ${n > 1 ? "assuntos mantidos" : "assunto mantido"} nesta semana · alterar` : "Manter assuntos específicos nesta semana"; })()}
       </button>}
+      {leitorAnki && <BarraAnki {...leitorAnki} />}
       {itens.length === 0 && <Vazio texto="Semana zerada. Os objetivos da próxima aparecem no sábado." />}
       {grupos.map(([t, l, cor]) => l.length > 0 && (
         <div key={t} style={{ marginBottom: 14 }}>
@@ -1563,7 +1794,7 @@ function LinhaAnki({ item, cfg, anki }) {
   const decks = (cfg.ankiMapa || {})[item.blocoId] || [];
   if (!decks.length) return null;
   const st = anki[item.blocoId];
-  if (!st) return <div style={{ fontSize: 11.5, color: C.ink2, marginTop: 4 }}>Anki: aguardando leitura no computador</div>;
+  if (!st) return <div style={{ fontSize: 11.5, color: C.ink2, marginTop: 4 }}>Anki: ainda sem leitura deste baralho</div>;
   const zerado = st.pend === 0;
   return (
     <div style={{ fontSize: 11.5, marginTop: 4, color: zerado ? C.ok : C.card }}>
@@ -1880,36 +2111,38 @@ function PainelVersao() {
   );
 }
 
-function PainelAnki({ cfg, setCfg, blocos, lerAnki, ankiMsg }) {
-  const [loc, setLoc] = useState(ankiLocal());
+function PainelAnki({ cfg, setCfg, blocos, lerAnki, ankiMsg, locAnki: loc, setLocAnki }) {
   const [msg, setMsg] = useState(""); const [busy, setBusy] = useState(false);
   const [verMapa, setVerMapa] = useState(false);
+  const [pasta, setPasta] = useState(AnkiLocal.nomePasta);
+  const entrada = useRef(null);
   const mapa = cfg.ankiMapa || {};
   const nAssoc = blocos.filter((b) => (mapa[b.id] || []).length).length;
   const usados = new Set(Object.values(mapa).flat());
-  const atualizarLoc = (o) => { const n = { ...loc, ...o }; setLoc(n); salvarAnkiLocal(n); };
+  const fonte = fonteAnki(loc);
+  const atualizarLoc = (o) => setLocAnki(o);
   const setMapa = (m) => setCfg({ ...cfg, ankiMapa: m });
+  const ocupado = async (f) => { setBusy(true); setMsg(""); try { return await f(); } catch (e) { setMsg(e.name === "AbortError" ? "" : e.message); return null; } finally { setBusy(false); } };
 
-  const buscarBaralhos = async () => {
-    setBusy(true); setMsg("");
-    try {
-      const lista = await Anki.baralhos(loc.url);
-      atualizarLoc({ baralhos: lista });
-      setMsg(`${lista.length} baralhos encontrados.`);
-      return lista;
-    } catch (e) { setMsg(e.message); return null; } finally { setBusy(false); }
-  };
+  const buscarBaralhos = () => ocupado(async () => {
+    const lista = await Anki.baralhos(loc.url);
+    atualizarLoc({ baralhos: lista }); setMsg(`${lista.length} baralhos encontrados.`); return lista;
+  });
   const associar = async () => {
-    const lista = loc.baralhos.length ? loc.baralhos : await buscarBaralhos();
-    if (!lista) return;
-    const auto = associarAutomatico(blocos, lista);
-    const novo = { ...auto };
+    // AnkiConnect: busca agora; pasta/arquivo: usa os baralhos da última leitura da coleção
+    const lista = fonte === "conectar" ? (loc.baralhos.length ? loc.baralhos : await buscarBaralhos()) : loc.baralhos;
+    if (!lista || !lista.length) { setMsg(fonte === "conectar" ? "" : "Leia a coleção uma vez primeiro (botão “Ler do Anki”)."); return; }
+    const novo = { ...associarAutomatico(blocos, lista) };
     Object.keys(mapa).forEach((k) => { if ((mapa[k] || []).length) novo[k] = mapa[k]; }); // mantém o que você já ajustou
     setMapa(novo);
-    const n = blocos.filter((b) => (novo[b.id] || []).length).length;
-    setMsg(`${n} de ${blocos.length} aulas associadas. Confira a lista abaixo.`);
+    setMsg(`${blocos.filter((b) => (novo[b.id] || []).length).length} de ${blocos.length} aulas associadas. Confira a lista abaixo.`);
     setVerMapa(true);
   };
+  const conectar = () => ocupado(async () => {
+    const nome = await AnkiLocal.conectarPasta(); setPasta(nome);
+    setMsg(`Pasta “${nome}” conectada.`); await lerAnki({ manual: true });
+  });
+  const FONTES = [["pasta", "AnkiDroid neste aparelho (pasta)"], ["arquivo", "Arquivo exportado do Anki"], ["conectar", "Anki no computador (AnkiConnect)"]];
 
   const porSemana = {};
   blocos.forEach((b) => (porSemana[b.semana] ||= []).push(b));
@@ -1918,24 +2151,58 @@ function PainelAnki({ cfg, setCfg, blocos, lerAnki, ankiMsg }) {
 
   return (
     <div style={CARTAO}>
-      <Opcao marcada={loc.ativo} aoMudar={(v) => atualizarLoc({ ativo: v })} cor={C.card}>Ler do Anki neste aparelho</Opcao>
+      <Opcao marcada={loc.ativo} aoMudar={(v) => {
+        atualizarLoc({ ativo: v, fonte });
+        if (!v && cfg.ankiLeitor && cfg.ankiLeitor.id === idAparelho()) setCfg({ ...cfg, ankiLeitor: null });   // libera a vez
+      }}>Ler do Anki neste aparelho</Opcao>
       <div style={nota(7)}>
-        Ative só no computador com o Anki e o AnkiConnect instalados. No celular, deixe desligado: as contagens
-        lidas no computador chegam pela sincronização.
+        As contagens lidas aqui chegam aos outros aparelhos pela sincronização: basta ativar em um deles.
       </div>
       {loc.ativo && (
         <>
-          <label style={{ ...rotulo, marginTop: 11 }}>Endereço do AnkiConnect</label>
-          <input style={{ ...CAMPO, marginTop: 4 }} value={loc.url} onChange={(e) => atualizarLoc({ url: e.target.value.trim() })} />
-          <div style={{ display: "flex", gap: 7, marginTop: 9, flexWrap: "wrap" }}>
-            <button style={{ ...BOTAO2, flex: 1 }} disabled={busy} onClick={buscarBaralhos}>{busy ? "Conectando…" : "Testar conexão"}</button>
-            <button style={{ ...BOTAO, flex: 1 }} disabled={busy} onClick={associar}>Associar baralhos</button>
+          <div role="radiogroup" aria-label="De onde ler" style={{ display: "grid", gap: 8, marginTop: 12 }}>
+            {FONTES.map(([v, t]) => (
+              <label key={v} style={{ display: "flex", alignItems: "center", gap: 9, fontSize: 13, cursor: "pointer" }}>
+                <input type="radio" name="fonte-anki" checked={fonte === v} onChange={() => atualizarLoc({ fonte: v })}
+                  style={{ accentColor: C.acento, width: 17, height: 17, flexShrink: 0 }} />{t}</label>))}
           </div>
-          <button style={{ ...BOTAO2, marginTop: 7, width: "100%" }} onClick={() => lerAnki()}>Ler contagens agora</button>
+          {outroLeitor(cfg) && <div style={{ ...nota(9), color: C.amber }}>
+            As contagens vêm agora do {outroLeitor(cfg).nome}. Uma leitura feita aqui (botão abaixo ou “Ler do Anki” na semana)
+            passa a leitura para este aparelho.</div>}
+          {fonte === "pasta" && (temPasta() ? <>
+            <div style={nota(9)}>
+              Uma vez só: toque em conectar e escolha a pasta <b>AnkiDroid</b> (Armazenamento interno › AnkiDroid). O app só
+              lê a pasta; nunca altera a sua coleção. Depois, a leitura acontece ao abrir o app e ao voltar do AnkiDroid.
+            </div>
+            <button style={{ ...BOTAO2, marginTop: 9, width: "100%" }} disabled={busy} onClick={conectar}>
+              {pasta ? `Pasta conectada: ${pasta} · trocar` : "Conectar pasta do AnkiDroid"}</button>
+          </> : <div style={{ ...nota(9), color: C.amber }}>
+            Este navegador não permite ler pastas. Use “Arquivo exportado” (ou atualize o Chrome para a versão 132 ou mais nova).
+          </div>)}
+          {fonte === "arquivo" && <>
+            <div style={nota(9)}>
+              No AnkiDroid: ⋮ › <b>Exportar coleção</b> (sem mídia) e compartilhe com <b>Estudos</b>; ou salve o arquivo e escolha-o
+              aqui. Também servem os backups do AnkiDroid (pasta AnkiDroid › backup).
+            </div>
+            <button style={{ ...BOTAO2, marginTop: 9, width: "100%" }} disabled={busy} onClick={() => entrada.current.click()}>Escolher arquivo exportado</button>
+            <input ref={entrada} type="file" style={{ display: "none" }}
+              onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; if (f) ocupado(() => lerAnki({ arquivo: f, manual: true })); }} />
+          </>}
+          {fonte === "conectar" && <>
+            <label style={{ ...rotulo, marginTop: 11 }}>Endereço do AnkiConnect</label>
+            <input style={{ ...CAMPO, marginTop: 4 }} value={loc.url} onChange={(e) => atualizarLoc({ url: e.target.value.trim() })} />
+            <button style={{ ...BOTAO2, marginTop: 9, width: "100%" }} disabled={busy} onClick={buscarBaralhos}>{busy ? "Conectando…" : "Testar conexão"}</button>
+          </>}
+          <div style={{ display: "flex", gap: 7, marginTop: 9, flexWrap: "wrap" }}>
+            <button style={{ ...BOTAO, flex: 1 }} disabled={busy} onClick={associar}>Associar baralhos</button>
+            {fonte !== "arquivo" && <button style={{ ...BOTAO2, flex: 1 }} disabled={busy} onClick={() => ocupado(() => lerAnki({ manual: true }))}>Ler do Anki agora</button>}
+          </div>
         </>
       )}
-      {msg && <div style={{ fontSize: 12.5, color: C.acento, marginTop: 9, lineHeight: 1.5 }}>{msg}</div>}
-      {loc.ativo && ankiMsg && <div style={{ fontSize: 12.5, color: C.ink2, marginTop: 6, lineHeight: 1.5 }}>{ankiMsg}</div>}
+      <div role="status" aria-live="polite">
+        {msg && <div style={{ fontSize: 12.5, color: C.acento, marginTop: 9, lineHeight: 1.5 }}>{msg}</div>}
+        {loc.ativo && ankiMsg && <div style={{ fontSize: 12.5, color: C.ink2, marginTop: 6, lineHeight: 1.5 }}>{ankiMsg}</div>}
+      </div>
 
       <div style={{ marginTop: 13 }}><Opcao marcada={cfg.ankiAuto} aoMudar={(v) => setCfg({ ...cfg, ankiAuto: v })} cor={C.card}>Marcar a revisão sozinho quando o baralho zerar</Opcao></div>
       <div style={nota(7)}>
@@ -1996,7 +2263,7 @@ function PainelAnki({ cfg, setCfg, blocos, lerAnki, ankiMsg }) {
   );
 }
 
-function Dados({ estado, aplicarEstado, setCfg, setBlocos, setAdiados, plano, hoje, sync, lerAnki, ankiMsg }) {
+function Dados({ estado, aplicarEstado, setCfg, setBlocos, setAdiados, plano, hoje, sync, lerAnki, ankiMsg, locAnki, setLocAnki }) {
   const { cfg, blocos, bonus, registro, adiados, excluidos, anki, bonusAdiado } = estado;
   const [saida, setSaida] = useState(""); const [nome, setNome] = useState("");
   const [texto, setTexto] = useState(""); const [msg, setMsg] = useState("");
@@ -2033,7 +2300,7 @@ function Dados({ estado, aplicarEstado, setCfg, setBlocos, setAdiados, plano, ho
       <PainelVersao />
 
       <SecaoTitulo texto="Anki" />
-      <PainelAnki cfg={cfg} setCfg={setCfg} blocos={blocos} lerAnki={lerAnki} ankiMsg={ankiMsg} />
+      <PainelAnki cfg={cfg} setCfg={setCfg} blocos={blocos} lerAnki={lerAnki} ankiMsg={ankiMsg} locAnki={locAnki} setLocAnki={setLocAnki} />
 
       <Secao titulo="Capacidade semanal">
         <Faixa cfg={cfg} setCfg={setCfg} chave="pontosSemana" min="10" max="60" passo="1" />
