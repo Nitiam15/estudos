@@ -148,11 +148,88 @@ Desligar *Ler do Anki neste aparelho* libera a vez.
   Desmarcou à mão: o app só volta a marcar depois que você revisar novos cartões daquele baralho.
 - Na aba **Mapa**, os botões **+** e **−** de cada matéria avançam ou recuam uma etapa da escada.
 
-## Semana do extensivo
+## Semana do curso
 
-O app avança sozinho a semana do Medcurso a cada sábado, junto com a virada da semana de estudo.
-Em **Dados → Semana atual e prova** dá para corrigir à mão, por exemplo se o extensivo pausar ou se você quiser
+O app avança sozinho a semana do curso a cada sábado, junto com a virada da semana de estudo.
+Em **Dados → Semana atual e prova** dá para corrigir à mão, por exemplo se o curso pausar ou se você quiser
 pular semanas; a partir daí a contagem automática segue do valor que você deixou.
+
+## Curso de 2027: importar o cronograma
+
+Sem nada importado, o app usa o cronograma do MEDCURSO 2026. Para outro curso (como o MED 2027):
+
+1. **Atualize todos os aparelhos** para a 2.0 antes de importar. Uma versão antiga continua mostrando o curso
+   anterior e disputa o checklist com as outras.
+2. No Notion, abra a base do MEDPlanner do curso novo → **⋯ → Exportar**, formato **Markdown e CSV**; o CSV vem
+   dentro do .zip baixado (ou peça para eu gerar o arquivo a partir do Notion).
+3. No app: **Dados → Curso e cronograma**, informe o nome e o início do curso e escolha o arquivo (ou cole o texto).
+4. Confira a prévia (aulas, semanas, bônus com estrelas) e toque em **Ativar este cronograma**.
+
+O app baixa um backup do progresso anterior antes de trocar. Histórico semanal, escala, registro de questões e
+ajustes continuam. A semana do app começa no sábado: um curso que começa num domingo tem a semana 1 a partir do
+sábado anterior. Antes do início, nada do curso novo entra no plano; as aulas bônus só entram a partir da semana
+em que são liberadas.
+
+Colunas reconhecidas: semana, área, aula principal, aulas bônus (uma por linha; "-" é nenhuma) e
+"Nº de questões" (25-20-15-10-5 = trilha A, 15-10-10-5-5 = B, 10-10-5-5-5 = C). As estrelas das bônus vêm das
+estatísticas de 2021–2025 quando o título coincide com o de 2026; as demais entram sem estrelas.
+
+## Internato, escala e plano do dia
+
+Em **Dados → Internato**, escolha o grupo e o subgrupo e toque em **Preencher os blocos**: os rodízios do 6º ano
+da EPM/Unifesp 2027 (04/01 a 31/10, com as férias de 31/05 a 06/06) entram na ordem e com as datas da matriz. Também
+dá para montar à mão: início do primeiro bloco e os blocos na ordem, com a duração em semanas e o perfil de carga
+(ambulatório, enfermaria, UTI ou pronto-socorro, férias). Os perfis do calendário são uma estimativa inicial
+(emergências e anestesiologia como UTI ou pronto-socorro; neurocirurgia, enfermarias, neonatal, obstetrícia e
+geriatria como enfermaria), e os minutos de cada perfil também: ajuste com o uso. **1 ponto = 18 minutos** por padrão (aula 90 min, questões 36, revisão 18).
+
+Quando a escala de um mês sair, abra **Plano → Escala do internato** e toque nos dias: cada toque alterna entre
+plantão diurno (PD), plantão noturno ou de 24 h (PN, o dia seguinte vira pós-plantão), folga (F), sem estudo (×)
+e nada. Marcar um dia já dá a escala do mês como lançada. Antes disso, o app desconta os plantões esperados do
+bloco e planeja com 80% (números em amarelo).
+
+A **meta da semana** continua em pontos e é fixada no sábado. Ela só muda no meio da semana se a escala mudar;
+nesse caso o app mostra a meta inicial e a ajustada. O cartão **Hoje** mostra o que cabe nos minutos do dia, e
+cada item do restante da meta traz o dia sugerido.
+
+## Flashcards no app
+
+A aba **Cartões** guarda e agenda os flashcards no próprio app, sem depender do Anki depois da importação.
+
+- **Importar do Anki**: no AnkiDroid, menu ⋮ → Exportar → “Coleção do Anki (.colpkg)” com mídia (ou um baralho
+  .apkg). Entram notas, tipos de nota (com o CSS), baralhos, etiquetas, cartões suspensos, imagens e o estado de
+  memória de cada cartão: o do FSRS do Anki, quando ligado, ou o calculado pelo histórico de revisões. As imagens
+  ficam com o nome original e são comprimidas (WebP, até 1600 px). A oclusão de imagem do Anki é mostrada e
+  revisada; as formas só podem ser editadas no Anki.
+- **Revisar**: Errei, Difícil, Bom e Fácil (teclas 1 a 4; espaço mostra a resposta e depois vale Bom), com o
+  intervalo de cada botão, desfazer, editar e suspender. O agendamento é o FSRS-6 (biblioteca ts-fsrs), com
+  retenção desejada de 90% e limite de cartões novos por dia ajustáveis em **Ajustes**. Nenhum intervalo passa da
+  data da prova. Como no Anki, a data de cada revisão varia alguns dias; aqui a variação favorece os dias com mais
+  tempo pela escala do internato, e dias “sem estudo” não recebem revisões.
+- **Criar cartões**: o botão **+** (canto de baixo, em todas as abas menos Dados) abre o editor com o cursor na
+  frente. O tipo se escolhe com um toque (Básico, Frente e verso, Omissão); no Básico, selecionar um trecho e tocar
+  em [...] já transforma a nota em omissão. Foto, Galeria, imagem colada (Ctrl+V) ou arrastada entram comprimidas;
+  texto colado entra sem a formatação de origem. O baralho é o último usado, e as aulas de hoje e da semana
+  aparecem como atalhos. **Salvar** (ou Ctrl+Enter) guarda, limpa os campos e mantém tipo e baralho para o próximo;
+  "desfazer" tira o último criado. O app avisa nota repetida no mesmo baralho e pede confirmação antes de descartar
+  o que foi digitado. **Prévia** mostra a frente e o verso como vão aparecer na revisão.
+- **Importar texto**: cartões montados fora (por exemplo, pelo Claude), uma nota por linha (frente, TAB, verso,
+  etiquetas) ou JSON, com as imagens citadas por `<img src="nome-do-arquivo.jpg">` e escolhidas junto.
+- **Plano**: com “Usar os flashcards do app” ligado, as revisões da semana são conferidas pelos cartões daqui (mesma
+  associação aula → baralho de Dados → Anki), a leitura do Anki fica desligada e o cartão **Hoje** mostra os
+  flashcards do dia e reserva tempo para os que não estão nas revisões do plano.
+- **Sincronização**: com a conta conectada, notas, respostas e imagens vão para o Firestore da sua conta. Cada
+  aparelho grava as próprias respostas em documentos separados, então dois aparelhos usados no mesmo dia não se
+  sobrescrevem. As imagens ficam no Firestore (sem Cloud Storage, que exigiria o plano pago); o plano gratuito guarda
+  1 GiB no total, e o app avisa se as imagens passarem de 700 MB.
+- **Backup**: Ajustes → Exportar cartões (JSON, sem as imagens) e Restaurar cartões. Restaurar soma ao que já
+  existe: notas mais recentes e respostas não são apagadas; as imagens vêm da nuvem.
+
+## Registro de questões
+
+Ao concluir questões ou uma revisão, toque em **acertos** no item concluído e informe feitas, acertos e banca.
+A aba **Mapa** mostra o acerto por grande área e por banca, e o acumulado de cada tema; dá para registrar também
+um bloco avulso. **Dados → Questões** exporta tudo em CSV.
 
 ## Fechamento da semana
 
@@ -226,6 +303,10 @@ nome (a partir da 1.8 os ícones são `icone-*-v2.png`) e, mesmo assim, no tempo
   nos dois antes de sincronizar, vale a última alteração enviada.
 - Apagar os dados do navegador ou desinstalar o app remove a cópia local. Com login feito, basta entrar de novo
   para recuperar tudo da nuvem.
+- Flashcards: a edição de uma mesma nota em dois aparelhos antes de sincronizar fica com a versão salva por último.
+  Respostas nunca se perdem (cada aparelho grava as suas). Num aparelho novo, as imagens são baixadas em segundo
+  plano depois das notas; até lá, o cartão mostra o nome da imagem.
+- Áudio dos cartões do Anki ([sound:]) e o campo de digitar a resposta ({{type:}}) não são usados.
 
 ## Estrutura
 
@@ -239,4 +320,4 @@ nome (a partir da 1.8 os ícones são `icone-*-v2.png`) e, mesmo assim, no tempo
 | `firebase-config.js` | configuração do seu projeto Firebase |
 | `firestore.rules` | regras de segurança (colar no console, não precisa estar no GitHub) |
 | `manifest.webmanifest`, `icons/` | nome e ícones do app instalado |
-| `fonte/` | código-fonte (`app.jsx`) e script de compilação |
+| `fonte/` | código-fonte (`app.jsx` do planejamento, `cartoes.jsx` dos flashcards, `fsrs.js` com o ts-fsrs 5.4.2, licença MIT) e script de compilação |

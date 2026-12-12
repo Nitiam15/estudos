@@ -1,13 +1,1630 @@
-/* gerado a partir de app.jsx */
+/* gerado a partir de fonte/app.jsx, fonte/cartoes.jsx e fonte/fsrs.js */
+/* ts-fsrs 5.4.2 (FSRS-6), empacotado sem alterações para uso offline.
+ * https://github.com/open-spaced-repetition/ts-fsrs
+ * MIT License
+ * 
+ * Copyright (c) 2026 Open Spaced Repetition
+ * 
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ * 
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ * 
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+const FSRSLIB = (() => {
+  const fontes = {
+  "./abstract_scheduler": function (module, exports, require) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.AbstractScheduler = void 0;
+const convert_1 = require("./convert");
+const error_1 = require("./error");
+const help_1 = require("./help");
+const models_1 = require("./models");
+const strategies_1 = require("./strategies");
+const types_1 = require("./strategies/types");
+class AbstractScheduler {
+    constructor(card, now, algorithm, strategies) {
+        this.next = new Map();
+        this.elapsed_days = 0;
+        this.algorithm = algorithm;
+        this.last = convert_1.TypeConvert.card(card);
+        this.current = convert_1.TypeConvert.card(card);
+        this.review_time = convert_1.TypeConvert.time(now);
+        this.strategies = strategies;
+        this.init();
+    }
+    checkGrade(grade) {
+        if (!Number.isFinite(grade) || grade < 1 || grade > 4) {
+            throw new error_1.FSRSValidationError(`Invalid grade "${grade}",expected 1-4`);
+        }
+    }
+    init() {
+        const { state, last_review } = this.current;
+        let interval = 0;
+        if (state !== models_1.State.New && last_review) {
+            interval = (0, help_1.dateDiffInDays)(last_review, this.review_time);
+        }
+        this.current.last_review = this.review_time;
+        this.elapsed_days = interval;
+        this.current.elapsed_days = interval;
+        this.current.reps += 1;
+        let seed_strategy = strategies_1.DefaultInitSeedStrategy;
+        if (this.strategies) {
+            const custom_strategy = this.strategies.get(types_1.StrategyMode.SEED);
+            if (custom_strategy) {
+                seed_strategy = custom_strategy;
+            }
+        }
+        this.algorithm.seed = seed_strategy.call(this);
+    }
+    preview() {
+        return {
+            [models_1.Rating.Again]: this.review(models_1.Rating.Again),
+            [models_1.Rating.Hard]: this.review(models_1.Rating.Hard),
+            [models_1.Rating.Good]: this.review(models_1.Rating.Good),
+            [models_1.Rating.Easy]: this.review(models_1.Rating.Easy),
+            [Symbol.iterator]: this.previewIterator.bind(this),
+        };
+    }
+    *previewIterator() {
+        for (const grade of help_1.Grades) {
+            yield this.review(grade);
+        }
+    }
+    review(grade) {
+        const { state } = this.last;
+        let item;
+        this.checkGrade(grade);
+        switch (state) {
+            case models_1.State.New:
+                item = this.newState(grade);
+                break;
+            case models_1.State.Learning:
+            case models_1.State.Relearning:
+                item = this.learningState(grade);
+                break;
+            case models_1.State.Review:
+                item = this.reviewState(grade);
+                break;
+        }
+        return item;
+    }
+    buildLog(rating) {
+        const { last_review, due, elapsed_days } = this.last;
+        return {
+            rating: rating,
+            state: this.current.state,
+            due: last_review || due,
+            stability: this.current.stability,
+            difficulty: this.current.difficulty,
+            elapsed_days: this.elapsed_days,
+            last_elapsed_days: elapsed_days,
+            scheduled_days: this.current.scheduled_days,
+            learning_steps: this.current.learning_steps,
+            review: this.review_time,
+        };
+    }
+}
+exports.AbstractScheduler = AbstractScheduler;
+
+  },
+  "./alea": function (module, exports, require) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.alea = alea;
+class Alea {
+    constructor(seed) {
+        const mash = Mash();
+        this.c = 1;
+        this.s0 = mash(' ');
+        this.s1 = mash(' ');
+        this.s2 = mash(' ');
+        if (seed == null)
+            seed = Date.now();
+        this.s0 -= mash(seed);
+        if (this.s0 < 0)
+            this.s0 += 1;
+        this.s1 -= mash(seed);
+        if (this.s1 < 0)
+            this.s1 += 1;
+        this.s2 -= mash(seed);
+        if (this.s2 < 0)
+            this.s2 += 1;
+    }
+    next() {
+        const t = 2091639 * this.s0 + this.c * 2.3283064365386963e-10;
+        this.s0 = this.s1;
+        this.s1 = this.s2;
+        this.c = t | 0;
+        this.s2 = t - this.c;
+        return this.s2;
+    }
+    set state(state) {
+        this.c = state.c;
+        this.s0 = state.s0;
+        this.s1 = state.s1;
+        this.s2 = state.s2;
+    }
+    get state() {
+        return {
+            c: this.c,
+            s0: this.s0,
+            s1: this.s1,
+            s2: this.s2,
+        };
+    }
+}
+function Mash() {
+    let n = 0xefc8249d;
+    return function mash(data) {
+        data = String(data);
+        for (let i = 0; i < data.length; i++) {
+            n += data.charCodeAt(i);
+            let h = 0.02519603282416938 * n;
+            n = h >>> 0;
+            h -= n;
+            h *= n;
+            n = h >>> 0;
+            h -= n;
+            n += h * 0x100000000;
+        }
+        return (n >>> 0) * 2.3283064365386963e-10;
+    };
+}
+function alea(seed) {
+    const xg = new Alea(seed);
+    const prng = () => xg.next();
+    prng.int32 = () => (xg.next() * 0x100000000) | 0;
+    prng.double = () => prng() + ((prng() * 0x200000) | 0) * 1.1102230246251565e-16;
+    prng.state = () => xg.state;
+    prng.importState = (state) => {
+        xg.state = state;
+        return prng;
+    };
+    return prng;
+}
+
+  },
+  "./algorithm": function (module, exports, require) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.FSRSAlgorithm = exports.computeDecayFactor = void 0;
+exports.forgetting_curve = forgetting_curve;
+const alea_1 = require("./alea");
+const constant_1 = require("./constant");
+const default_1 = require("./default");
+const error_1 = require("./error");
+const help_1 = require("./help");
+const models_1 = require("./models");
+const computeDecayFactor = (decayOrParams) => {
+    const decay = typeof decayOrParams === 'number' ? -decayOrParams : -decayOrParams[20];
+    const factor = Math.exp(Math.pow(decay, -1) * Math.log(0.9)) - 1.0;
+    return { decay, factor: (0, help_1.roundTo)(factor, 8) };
+};
+exports.computeDecayFactor = computeDecayFactor;
+function forgetting_curve(decayOrParams, elapsed_days, stability) {
+    const { decay, factor } = (0, exports.computeDecayFactor)(decayOrParams);
+    return (0, help_1.roundTo)(Math.pow(1 + (factor * elapsed_days) / stability, decay), 8);
+}
+class FSRSAlgorithm {
+    constructor(params) {
+        this.prepare_parameters = (params) => {
+            const generated = (0, default_1.generatorParameters)(params);
+            generated.w = (0, default_1.clipParameters)(Array.from(generated.w), generated.relearning_steps.length, generated.enable_short_term);
+            return generated;
+        };
+        this.param = new Proxy(this.prepare_parameters(params), this.params_handler_proxy());
+        this.intervalModifier = this.calculate_interval_modifier(this.param.request_retention);
+        this.forgetting_curve = forgetting_curve.bind(this, this.param.w);
+    }
+    get interval_modifier() {
+        return this.intervalModifier;
+    }
+    set seed(seed) {
+        this._seed = seed;
+    }
+    calculate_interval_modifier(request_retention) {
+        if (request_retention <= 0 || request_retention > 1) {
+            throw new error_1.FSRSValidationError('Requested retention rate should be in the range (0,1]');
+        }
+        const { decay, factor } = (0, exports.computeDecayFactor)(this.param.w);
+        return (0, help_1.roundTo)((Math.pow(request_retention, 1 / decay) - 1) / factor, 8);
+    }
+    get parameters() {
+        return this.param;
+    }
+    set parameters(params) {
+        this.update_parameters(params);
+    }
+    params_handler_proxy() {
+        const _this = this;
+        return {
+            set: function (target, prop, value) {
+                if (prop === 'request_retention' && Number.isFinite(value)) {
+                    _this.intervalModifier = _this.calculate_interval_modifier(Number(value));
+                }
+                else if (prop === 'w') {
+                    value = (0, default_1.migrateParameters)(value, target.relearning_steps.length, target.enable_short_term);
+                    value = (0, default_1.clipParameters)(Array.from(value), target.relearning_steps.length, target.enable_short_term);
+                    _this.forgetting_curve = forgetting_curve.bind(this, value);
+                    _this.intervalModifier = _this.calculate_interval_modifier(Number(target.request_retention));
+                }
+                Reflect.set(target, prop, value);
+                return true;
+            },
+        };
+    }
+    update_parameters(params) {
+        const _params = this.prepare_parameters(params);
+        for (const key in _params) {
+            const paramKey = key;
+            this.param[paramKey] = _params[paramKey];
+        }
+    }
+    init_stability(g) {
+        return Math.max(this.param.w[g - 1], 0.1);
+    }
+    init_difficulty(g) {
+        const w = this.param.w;
+        const d = w[4] - Math.exp((g - 1) * w[5]) + 1;
+        return (0, help_1.roundTo)(d, 8);
+    }
+    apply_fuzz(ivl, elapsed_days) {
+        if (!this.param.enable_fuzz || ivl < 2.5)
+            return Math.round(ivl);
+        const generator = (0, alea_1.alea)(this._seed);
+        const fuzz_factor = generator();
+        const { min_ivl, max_ivl } = (0, help_1.get_fuzz_range)(ivl, elapsed_days, this.param.maximum_interval);
+        return Math.floor(fuzz_factor * (max_ivl - min_ivl + 1) + min_ivl);
+    }
+    next_interval(s, elapsed_days) {
+        const newInterval = Math.min(Math.max(1, Math.round(s * this.intervalModifier)), this.param.maximum_interval);
+        return this.apply_fuzz(newInterval, elapsed_days);
+    }
+    linear_damping(delta_d, old_d) {
+        return (0, help_1.roundTo)((delta_d * (10 - old_d)) / 9, 8);
+    }
+    next_difficulty(d, g) {
+        const delta_d = -this.param.w[6] * (g - 3);
+        const next_d = d + this.linear_damping(delta_d, d);
+        return (0, help_1.clamp)(this.mean_reversion(this.init_difficulty(models_1.Rating.Easy), next_d), 1, 10);
+    }
+    mean_reversion(init, current) {
+        const w = this.param.w;
+        return (0, help_1.roundTo)(w[7] * init + (1 - w[7]) * current, 8);
+    }
+    next_recall_stability(d, s, r, g) {
+        const w = this.param.w;
+        const hard_penalty = models_1.Rating.Hard === g ? w[15] : 1;
+        const easy_bound = models_1.Rating.Easy === g ? w[16] : 1;
+        return (0, help_1.roundTo)((0, help_1.clamp)(s *
+            (1 +
+                Math.exp(w[8]) *
+                    (11 - d) *
+                    Math.pow(s, -w[9]) *
+                    (Math.exp((1 - r) * w[10]) - 1) *
+                    hard_penalty *
+                    easy_bound), constant_1.S_MIN, 36500.0), 8);
+    }
+    next_forget_stability(d, s, r) {
+        const w = this.param.w;
+        return (0, help_1.roundTo)((0, help_1.clamp)(w[11] *
+            Math.pow(d, -w[12]) *
+            (Math.pow(s + 1, w[13]) - 1) *
+            Math.exp((1 - r) * w[14]), constant_1.S_MIN, 36500.0), 8);
+    }
+    next_short_term_stability(s, g) {
+        const w = this.param.w;
+        const sinc = Math.pow(s, -w[19]) * Math.exp(w[17] * (g - 3 + w[18]));
+        const maskedSinc = g >= models_1.Rating.Hard ? Math.max(sinc, 1.0) : sinc;
+        return (0, help_1.roundTo)((0, help_1.clamp)(s * maskedSinc, constant_1.S_MIN, 36500.0), 8);
+    }
+    next_state(memory_state, t, g, r) {
+        const { difficulty: d, stability: s } = memory_state ?? {
+            difficulty: 0,
+            stability: 0,
+        };
+        if (t < 0) {
+            throw new error_1.FSRSValidationError(`Invalid delta_t "${t}"`);
+        }
+        if (g < 0 || g > 4) {
+            throw new error_1.FSRSValidationError(`Invalid grade "${g}"`);
+        }
+        if (d === 0 && s === 0) {
+            return {
+                difficulty: (0, help_1.clamp)(this.init_difficulty(g), 1, 10),
+                stability: this.init_stability(g),
+            };
+        }
+        if (g === 0) {
+            return {
+                difficulty: d,
+                stability: s,
+            };
+        }
+        if (d < 1 || s < constant_1.S_MIN) {
+            throw new error_1.FSRSValidationError(`Invalid memory state { difficulty: ${d}, stability: ${s} }`);
+        }
+        const w = this.param.w;
+        r = typeof r === 'number' ? r : this.forgetting_curve(t, s);
+        let new_s;
+        if (t === 0 && this.param.enable_short_term) {
+            new_s = this.next_short_term_stability(s, g);
+        }
+        else if (g === 1) {
+            const s_after_fail = this.next_forget_stability(d, s, r);
+            let [w_17, w_18] = [0, 0];
+            if (this.param.enable_short_term) {
+                w_17 = w[17];
+                w_18 = w[18];
+            }
+            const next_s_min = s / Math.exp(w_17 * w_18);
+            new_s = (0, help_1.clamp)((0, help_1.roundTo)(next_s_min, 8), constant_1.S_MIN, s_after_fail);
+        }
+        else {
+            new_s = this.next_recall_stability(d, s, r, g);
+        }
+        const new_d = this.next_difficulty(d, g);
+        return { difficulty: new_d, stability: new_s };
+    }
+}
+exports.FSRSAlgorithm = FSRSAlgorithm;
+
+  },
+  "./constant": function (module, exports, require) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.CLAMP_PARAMETERS = exports.W17_W18_Ceiling = exports.default_w = exports.FSRS6_DEFAULT_DECAY = exports.FSRS5_DEFAULT_DECAY = exports.INIT_S_MAX = exports.S_MAX = exports.S_MIN = exports.FSRSVersion = exports.default_relearning_steps = exports.default_learning_steps = exports.default_enable_short_term = exports.default_enable_fuzz = exports.default_maximum_interval = exports.default_request_retention = void 0;
+const version = "5.4.2";
+exports.default_request_retention = 0.9;
+exports.default_maximum_interval = 36500;
+exports.default_enable_fuzz = false;
+exports.default_enable_short_term = true;
+exports.default_learning_steps = Object.freeze([
+    '1m',
+    '10m',
+]);
+exports.default_relearning_steps = Object.freeze([
+    '10m',
+]);
+exports.FSRSVersion = `v${version} using FSRS-6.0`;
+exports.S_MIN = 0.001;
+exports.S_MAX = 36500.0;
+exports.INIT_S_MAX = 100.0;
+exports.FSRS5_DEFAULT_DECAY = 0.5;
+exports.FSRS6_DEFAULT_DECAY = 0.1542;
+exports.default_w = Object.freeze([
+    0.212,
+    1.2931,
+    2.3065,
+    8.2956,
+    6.4133,
+    0.8334,
+    3.0194,
+    0.001,
+    1.8722,
+    0.1666,
+    0.796,
+    1.4835,
+    0.0614,
+    0.2629,
+    1.6483,
+    0.6014,
+    1.8729,
+    0.5425,
+    0.0912,
+    0.0658,
+    exports.FSRS6_DEFAULT_DECAY,
+]);
+exports.W17_W18_Ceiling = 2.0;
+const CLAMP_PARAMETERS = (w17_w18_ceiling, enable_short_term = exports.default_enable_short_term) => [
+    [exports.S_MIN, exports.INIT_S_MAX],
+    [exports.S_MIN, exports.INIT_S_MAX],
+    [exports.S_MIN, exports.INIT_S_MAX],
+    [exports.S_MIN, exports.INIT_S_MAX],
+    [1.0, 10.0],
+    [0.001, 4.0],
+    [0.001, 4.0],
+    [0.001, 0.75],
+    [0.0, 4.5],
+    [0.0, 0.8],
+    [0.001, 3.5],
+    [0.001, 5.0],
+    [0.001, 0.25],
+    [0.001, 0.9],
+    [0.0, 4.0],
+    [0.0, 1.0],
+    [1.0, 6.0],
+    [0.0, w17_w18_ceiling],
+    [0.0, w17_w18_ceiling],
+    [
+        enable_short_term ? 0.01 : 0.0,
+        0.8,
+    ],
+    [0.1, 0.8],
+];
+exports.CLAMP_PARAMETERS = CLAMP_PARAMETERS;
+
+  },
+  "./convert": function (module, exports, require) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.TypeConvert = void 0;
+const error_1 = require("./error");
+const models_1 = require("./models");
+class TypeConvert {
+    static card(card) {
+        return {
+            ...card,
+            state: TypeConvert.state(card.state),
+            due: TypeConvert.time(card.due),
+            last_review: card.last_review
+                ? TypeConvert.time(card.last_review)
+                : undefined,
+        };
+    }
+    static rating(value) {
+        if (typeof value === 'string') {
+            const firstLetter = value.charAt(0).toUpperCase();
+            const restOfString = value.slice(1).toLowerCase();
+            const ret = models_1.Rating[`${firstLetter}${restOfString}`];
+            if (ret === undefined) {
+                throw new error_1.FSRSValidationError(`Invalid rating:[${value}]`);
+            }
+            return ret;
+        }
+        else if (typeof value === 'number') {
+            return value;
+        }
+        throw new error_1.FSRSValidationError(`Invalid rating:[${value}]`);
+    }
+    static state(value) {
+        if (typeof value === 'string') {
+            const firstLetter = value.charAt(0).toUpperCase();
+            const restOfString = value.slice(1).toLowerCase();
+            const ret = models_1.State[`${firstLetter}${restOfString}`];
+            if (ret === undefined) {
+                throw new error_1.FSRSValidationError(`Invalid state:[${value}]`);
+            }
+            return ret;
+        }
+        else if (typeof value === 'number') {
+            return value;
+        }
+        throw new error_1.FSRSValidationError(`Invalid state:[${value}]`);
+    }
+    static time(value) {
+        if (value instanceof Date) {
+            return value;
+        }
+        const date = new Date(value);
+        if (typeof value === 'object' &&
+            value !== null &&
+            !Number.isNaN(Date.parse(value) || +date)) {
+            return date;
+        }
+        else if (typeof value === 'string') {
+            const timestamp = Date.parse(value);
+            if (!Number.isNaN(timestamp)) {
+                return new Date(timestamp);
+            }
+            else {
+                throw new error_1.FSRSValidationError(`Invalid date:[${value}]`);
+            }
+        }
+        else if (typeof value === 'number') {
+            return new Date(value);
+        }
+        throw new error_1.FSRSValidationError(`Invalid date:[${value}]`);
+    }
+    static review_log(log) {
+        return {
+            ...log,
+            due: TypeConvert.time(log.due),
+            rating: TypeConvert.rating(log.rating),
+            state: TypeConvert.state(log.state),
+            review: TypeConvert.time(log.review),
+        };
+    }
+}
+exports.TypeConvert = TypeConvert;
+
+  },
+  "./default": function (module, exports, require) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.generatorParameters = exports.migrateParameters = exports.checkParameters = exports.clipParameters = void 0;
+exports.createEmptyCard = createEmptyCard;
+const constant_1 = require("./constant");
+const convert_1 = require("./convert");
+const error_1 = require("./error");
+const help_1 = require("./help");
+const models_1 = require("./models");
+const clipParameters = (parameters, numRelearningSteps, enableShortTerm = constant_1.default_enable_short_term) => {
+    const clip = (0, constant_1.CLAMP_PARAMETERS)(constant_1.W17_W18_Ceiling, enableShortTerm).slice(0, parameters.length);
+    if (Math.max(0, numRelearningSteps) > 1) {
+        const w11 = (0, help_1.clamp)(parameters[11] || 0, clip[11][0], clip[11][1]);
+        const w13 = (0, help_1.clamp)(parameters[13] || 0, clip[13][0], clip[13][1]);
+        const w14 = (0, help_1.clamp)(parameters[14] || 0, clip[14][0], clip[14][1]);
+        const value = -(Math.log(w11) + Math.log(Math.pow(2.0, w13) - 1.0) + w14 * 0.3) /
+            numRelearningSteps;
+        const w17_w18_ceiling = (0, help_1.clamp)((0, help_1.roundTo)(Math.sqrt(Math.max(value, 0)), 8), 0.01, constant_1.W17_W18_Ceiling);
+        if (clip[17])
+            clip[17] = [clip[17][0], w17_w18_ceiling];
+        if (clip[18])
+            clip[18] = [clip[18][0], w17_w18_ceiling];
+    }
+    return clip.map(([min, max], index) => (0, help_1.clamp)(parameters[index] || 0, min, max));
+};
+exports.clipParameters = clipParameters;
+const checkParameters = (parameters) => {
+    const invalid = parameters.find((param) => !Number.isFinite(param));
+    if (invalid !== undefined) {
+        throw new error_1.FSRSValidationError(`Non-finite or NaN value in parameters ${parameters}`);
+    }
+    else if (![17, 19, 21].includes(parameters.length)) {
+        throw new error_1.FSRSValidationError(`Invalid parameter length: ${parameters.length}. Must be 17, 19 or 21 for FSRSv4, 5 and 6 respectively.`);
+    }
+    return parameters;
+};
+exports.checkParameters = checkParameters;
+const migrateParameters = (parameters, numRelearningSteps = 0, enableShortTerm = constant_1.default_enable_short_term) => {
+    if (parameters === undefined) {
+        return [...constant_1.default_w];
+    }
+    switch (parameters.length) {
+        case 21:
+            return (0, exports.clipParameters)(Array.from(parameters), numRelearningSteps, enableShortTerm);
+        case 19:
+            console.debug('[FSRS-6]auto fill w from 19 to 21 length');
+            return (0, exports.clipParameters)(Array.from(parameters), numRelearningSteps, enableShortTerm).concat([0.0, constant_1.FSRS5_DEFAULT_DECAY]);
+        case 17: {
+            const w = (0, exports.clipParameters)(Array.from(parameters), numRelearningSteps, enableShortTerm);
+            w[4] = +(w[5] * 2.0 + w[4]).toFixed(8);
+            w[5] = +(Math.log(w[5] * 3.0 + 1.0) / 3.0).toFixed(8);
+            w[6] = +(w[6] + 0.5).toFixed(8);
+            console.debug('[FSRS-6]auto fill w from 17 to 21 length');
+            return w.concat([0.0, 0.0, 0.0, constant_1.FSRS5_DEFAULT_DECAY]);
+        }
+        default:
+            console.warn('[FSRS]Invalid parameters length, using default parameters');
+            return [...constant_1.default_w];
+    }
+};
+exports.migrateParameters = migrateParameters;
+const generatorParameters = (props) => {
+    const learning_steps = Array.isArray(props?.learning_steps)
+        ? props.learning_steps
+        : constant_1.default_learning_steps;
+    const relearning_steps = Array.isArray(props?.relearning_steps)
+        ? props.relearning_steps
+        : constant_1.default_relearning_steps;
+    const enable_short_term = props?.enable_short_term ?? constant_1.default_enable_short_term;
+    const w = (0, exports.migrateParameters)(props?.w, relearning_steps.length, enable_short_term);
+    return {
+        request_retention: props?.request_retention || constant_1.default_request_retention,
+        maximum_interval: props?.maximum_interval || constant_1.default_maximum_interval,
+        w: w,
+        enable_fuzz: props?.enable_fuzz ?? constant_1.default_enable_fuzz,
+        enable_short_term: enable_short_term,
+        learning_steps: learning_steps,
+        relearning_steps: relearning_steps,
+    };
+};
+exports.generatorParameters = generatorParameters;
+function createEmptyCard(now, afterHandler) {
+    const emptyCard = {
+        due: now ? convert_1.TypeConvert.time(now) : new Date(),
+        stability: 0,
+        difficulty: 0,
+        elapsed_days: 0,
+        scheduled_days: 0,
+        reps: 0,
+        lapses: 0,
+        learning_steps: 0,
+        state: models_1.State.New,
+        last_review: undefined,
+    };
+    if (afterHandler && typeof afterHandler === 'function') {
+        return afterHandler(emptyCard);
+    }
+    else {
+        return emptyCard;
+    }
+}
+
+  },
+  "./error": function (module, exports, require) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.FSRSOperationError = exports.FSRSValidationError = exports.FSRSError = void 0;
+class FSRSError extends Error {
+    constructor(message = 'FSRS Error') {
+        super(message);
+        this.name = 'FSRSError';
+        Error.captureStackTrace?.(this, FSRSError);
+    }
+}
+exports.FSRSError = FSRSError;
+class FSRSValidationError extends FSRSError {
+    constructor(message) {
+        super(message);
+        this.name = 'FSRSValidationError';
+        Error.captureStackTrace?.(this, FSRSValidationError);
+    }
+}
+exports.FSRSValidationError = FSRSValidationError;
+class FSRSOperationError extends FSRSError {
+    constructor(message) {
+        super(message);
+        this.name = 'FSRSOperationError';
+        Error.captureStackTrace?.(this, FSRSOperationError);
+    }
+}
+exports.FSRSOperationError = FSRSOperationError;
+
+  },
+  "./fsrs": function (module, exports, require) {
+"use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.fsrs = exports.FSRS = void 0;
+const algorithm_1 = require("./algorithm");
+const convert_1 = require("./convert");
+const default_1 = require("./default");
+const error_1 = require("./error");
+const help_1 = require("./help");
+const basic_scheduler_1 = __importDefault(require("./impl/basic_scheduler"));
+const long_term_scheduler_1 = __importDefault(require("./impl/long_term_scheduler"));
+const models_1 = require("./models");
+const reschedule_1 = require("./reschedule");
+const types_1 = require("./strategies/types");
+function applyAfterHandler(value, afterHandler) {
+    return typeof afterHandler === 'function'
+        ? afterHandler(value)
+        : value;
+}
+class FSRS extends algorithm_1.FSRSAlgorithm {
+    constructor(param) {
+        super(param);
+        this.strategyHandler = new Map();
+        const { enable_short_term } = this.parameters;
+        this.Scheduler = enable_short_term ? basic_scheduler_1.default : long_term_scheduler_1.default;
+    }
+    params_handler_proxy() {
+        const _this = this;
+        return {
+            set: function (target, prop, value) {
+                if (prop === 'request_retention' && Number.isFinite(value)) {
+                    _this.intervalModifier = _this.calculate_interval_modifier(Number(value));
+                }
+                else if (prop === 'enable_short_term') {
+                    _this.Scheduler = value === true ? basic_scheduler_1.default : long_term_scheduler_1.default;
+                }
+                else if (prop === 'w') {
+                    value = (0, default_1.migrateParameters)(value, target.relearning_steps.length, target.enable_short_term);
+                    value = (0, default_1.clipParameters)(Array.from(value), target.relearning_steps.length, target.enable_short_term);
+                    _this.forgetting_curve = algorithm_1.forgetting_curve.bind(this, value);
+                    _this.intervalModifier = _this.calculate_interval_modifier(Number(target.request_retention));
+                }
+                Reflect.set(target, prop, value);
+                return true;
+            },
+        };
+    }
+    useStrategy(mode, handler) {
+        this.strategyHandler.set(mode, handler);
+        return this;
+    }
+    clearStrategy(mode) {
+        if (mode) {
+            this.strategyHandler.delete(mode);
+        }
+        else {
+            this.strategyHandler.clear();
+        }
+        return this;
+    }
+    getScheduler(card, now) {
+        const schedulerStrategy = this.strategyHandler.get(types_1.StrategyMode.SCHEDULER);
+        const Scheduler = schedulerStrategy || this.Scheduler;
+        const instance = new Scheduler(card, now, this, this.strategyHandler);
+        return instance;
+    }
+    repeat(card, now, afterHandler) {
+        const instance = this.getScheduler(card, now);
+        const recordLog = instance.preview();
+        return applyAfterHandler(recordLog, afterHandler);
+    }
+    next(card, now, grade, afterHandler) {
+        const instance = this.getScheduler(card, now);
+        const g = convert_1.TypeConvert.rating(grade);
+        if (g === models_1.Rating.Manual) {
+            throw new error_1.FSRSValidationError('Cannot review a manual rating');
+        }
+        const recordLogItem = instance.review(g);
+        return applyAfterHandler(recordLogItem, afterHandler);
+    }
+    get_retrievability(card, now, format = true) {
+        const processedCard = convert_1.TypeConvert.card(card);
+        now = now ? convert_1.TypeConvert.time(now) : new Date();
+        const t = processedCard.state !== models_1.State.New
+            ? Math.max((0, help_1.date_diff)(now, processedCard.last_review, 'days'), 0)
+            : 0;
+        const r = processedCard.state !== models_1.State.New
+            ? this.forgetting_curve(t, +processedCard.stability.toFixed(8))
+            : 0;
+        return format ? `${(r * 100).toFixed(2)}%` : r;
+    }
+    rollback(card, log, afterHandler) {
+        const processedCard = convert_1.TypeConvert.card(card);
+        const processedLog = convert_1.TypeConvert.review_log(log);
+        if (processedLog.rating === models_1.Rating.Manual) {
+            throw new error_1.FSRSValidationError('Cannot rollback a manual rating');
+        }
+        let last_due;
+        let last_review;
+        let last_lapses;
+        switch (processedLog.state) {
+            case models_1.State.New:
+                last_due = processedLog.due;
+                last_review = undefined;
+                last_lapses = 0;
+                break;
+            case models_1.State.Learning:
+            case models_1.State.Relearning:
+            case models_1.State.Review:
+                last_due = processedLog.review;
+                last_review = processedLog.due;
+                last_lapses =
+                    processedCard.lapses -
+                        (processedLog.rating === models_1.Rating.Again &&
+                            processedLog.state === models_1.State.Review
+                            ? 1
+                            : 0);
+                break;
+        }
+        const prevCard = {
+            ...processedCard,
+            due: last_due,
+            stability: processedLog.stability,
+            difficulty: processedLog.difficulty,
+            elapsed_days: processedLog.last_elapsed_days,
+            scheduled_days: processedLog.scheduled_days,
+            reps: Math.max(0, processedCard.reps - 1),
+            lapses: Math.max(0, last_lapses),
+            learning_steps: processedLog.learning_steps,
+            state: processedLog.state,
+            last_review: last_review,
+        };
+        return applyAfterHandler(prevCard, afterHandler);
+    }
+    forget(card, now, reset_count = false, afterHandler) {
+        const processedCard = convert_1.TypeConvert.card(card);
+        now = convert_1.TypeConvert.time(now);
+        const scheduled_days = processedCard.state === models_1.State.New
+            ? 0
+            : (0, help_1.date_diff)(now, processedCard.due, 'days');
+        const forget_log = {
+            rating: models_1.Rating.Manual,
+            state: processedCard.state,
+            due: processedCard.due,
+            stability: processedCard.stability,
+            difficulty: processedCard.difficulty,
+            elapsed_days: 0,
+            last_elapsed_days: processedCard.elapsed_days,
+            scheduled_days: scheduled_days,
+            learning_steps: processedCard.learning_steps,
+            review: now,
+        };
+        const forget_card = {
+            ...processedCard,
+            due: now,
+            stability: 0,
+            difficulty: 0,
+            elapsed_days: 0,
+            scheduled_days: 0,
+            reps: reset_count ? 0 : processedCard.reps,
+            lapses: reset_count ? 0 : processedCard.lapses,
+            learning_steps: 0,
+            state: models_1.State.New,
+            last_review: processedCard.last_review,
+        };
+        const recordLogItem = { card: forget_card, log: forget_log };
+        return applyAfterHandler(recordLogItem, afterHandler);
+    }
+    reschedule(current_card, reviews = [], options = {}) {
+        const { recordLogHandler, reviewsOrderBy, skipManual = true, now = new Date(), update_memory_state: updateMemoryState = false, } = options;
+        if (reviewsOrderBy && typeof reviewsOrderBy === 'function') {
+            reviews.sort(reviewsOrderBy);
+        }
+        if (skipManual) {
+            reviews = reviews.filter((review) => review.rating !== models_1.Rating.Manual);
+        }
+        const rescheduleSvc = new reschedule_1.Reschedule(this);
+        const collections = rescheduleSvc.reschedule(options.first_card || (0, default_1.createEmptyCard)(), reviews);
+        const len = collections.length;
+        const cur_card = convert_1.TypeConvert.card(current_card);
+        const manual_item = rescheduleSvc.calculateManualRecord(cur_card, now, len ? collections[len - 1] : undefined, updateMemoryState);
+        return {
+            collections: typeof recordLogHandler === 'function'
+                ? collections.map(recordLogHandler)
+                : collections,
+            reschedule_item: manual_item
+                ? applyAfterHandler(manual_item, recordLogHandler)
+                : null,
+        };
+    }
+}
+exports.FSRS = FSRS;
+const fsrs = (params) => {
+    return new FSRS(params || {});
+};
+exports.fsrs = fsrs;
+
+  },
+  "./help": function (module, exports, require) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.Grades = void 0;
+exports.date_scheduler = date_scheduler;
+exports.date_diff = date_diff;
+exports.formatDate = formatDate;
+exports.show_diff_message = show_diff_message;
+exports.fixDate = fixDate;
+exports.fixState = fixState;
+exports.fixRating = fixRating;
+exports.get_fuzz_range = get_fuzz_range;
+exports.clamp = clamp;
+exports.roundTo = roundTo;
+exports.dateDiffInDays = dateDiffInDays;
+const convert_1 = require("./convert");
+const error_1 = require("./error");
+const models_1 = require("./models");
+Date.prototype.scheduler = function (t, isDay) {
+    return date_scheduler(this, t, isDay);
+};
+Date.prototype.diff = function (pre, unit) {
+    return date_diff(this, pre, unit);
+};
+Date.prototype.format = function () {
+    return formatDate(this);
+};
+Date.prototype.dueFormat = function (last_review, unit, timeUnit) {
+    return show_diff_message(this, last_review, unit, timeUnit);
+};
+function date_scheduler(now, t, isDay) {
+    return new Date(isDay
+        ? convert_1.TypeConvert.time(now).getTime() + t * 24 * 60 * 60 * 1000
+        : convert_1.TypeConvert.time(now).getTime() + t * 60 * 1000);
+}
+function date_diff(now, pre, unit) {
+    if (!now || !pre) {
+        throw new error_1.FSRSValidationError('Invalid date');
+    }
+    const diff = convert_1.TypeConvert.time(now).getTime() - convert_1.TypeConvert.time(pre).getTime();
+    let r = 0;
+    switch (unit) {
+        case 'days':
+            r = Math.floor(diff / (24 * 60 * 60 * 1000));
+            break;
+        case 'minutes':
+            r = Math.floor(diff / (60 * 1000));
+            break;
+    }
+    return r;
+}
+function formatDate(dateInput) {
+    const date = convert_1.TypeConvert.time(dateInput);
+    const year = date.getFullYear();
+    const month = date.getMonth() + 1;
+    const day = date.getDate();
+    const hours = date.getHours();
+    const minutes = date.getMinutes();
+    const seconds = date.getSeconds();
+    return `${year}-${padZero(month)}-${padZero(day)} ${padZero(hours)}:${padZero(minutes)}:${padZero(seconds)}`;
+}
+function padZero(num) {
+    return num < 10 ? `0${num}` : `${num}`;
+}
+const TIMEUNIT = [60, 60, 24, 31, 12];
+const TIMEUNITFORMAT = ['second', 'min', 'hour', 'day', 'month', 'year'];
+function show_diff_message(due, last_review, unit, timeUnit = TIMEUNITFORMAT) {
+    due = convert_1.TypeConvert.time(due);
+    last_review = convert_1.TypeConvert.time(last_review);
+    if (timeUnit.length !== TIMEUNITFORMAT.length) {
+        timeUnit = TIMEUNITFORMAT;
+    }
+    let diff = due.getTime() - last_review.getTime();
+    let i = 0;
+    diff /= 1000;
+    for (i = 0; i < TIMEUNIT.length; i++) {
+        if (diff < TIMEUNIT[i]) {
+            break;
+        }
+        else {
+            diff /= TIMEUNIT[i];
+        }
+    }
+    return `${Math.floor(diff)}${unit ? timeUnit[i] : ''}`;
+}
+function fixDate(value) {
+    return convert_1.TypeConvert.time(value);
+}
+function fixState(value) {
+    return convert_1.TypeConvert.state(value);
+}
+function fixRating(value) {
+    return convert_1.TypeConvert.rating(value);
+}
+exports.Grades = Object.freeze([
+    models_1.Rating.Again,
+    models_1.Rating.Hard,
+    models_1.Rating.Good,
+    models_1.Rating.Easy,
+]);
+const FUZZ_RANGES = [
+    {
+        start: 2.5,
+        end: 7.0,
+        factor: 0.15,
+    },
+    {
+        start: 7.0,
+        end: 20.0,
+        factor: 0.1,
+    },
+    {
+        start: 20.0,
+        end: Infinity,
+        factor: 0.05,
+    },
+];
+function get_fuzz_range(interval, elapsed_days, maximum_interval) {
+    let delta = 1.0;
+    for (const range of FUZZ_RANGES) {
+        delta +=
+            range.factor * Math.max(Math.min(interval, range.end) - range.start, 0.0);
+    }
+    interval = Math.min(interval, maximum_interval);
+    let min_ivl = Math.max(2, Math.round(interval - delta));
+    const max_ivl = Math.min(Math.round(interval + delta), maximum_interval);
+    if (interval > elapsed_days) {
+        min_ivl = Math.max(min_ivl, elapsed_days + 1);
+    }
+    min_ivl = Math.min(min_ivl, max_ivl);
+    return { min_ivl, max_ivl };
+}
+function clamp(value, min, max) {
+    return Math.min(Math.max(value, min), max);
+}
+function roundTo(num, decimals) {
+    const factor = 10 ** decimals;
+    return Math.round(num * factor) / factor;
+}
+function dateDiffInDays(last, cur) {
+    const utc1 = Date.UTC(last.getUTCFullYear(), last.getUTCMonth(), last.getUTCDate());
+    const utc2 = Date.UTC(cur.getUTCFullYear(), cur.getUTCMonth(), cur.getUTCDate());
+    return Math.floor((utc2 - utc1) / 86400000);
+}
+
+  },
+  "./impl/basic_scheduler": function (module, exports, require) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const abstract_scheduler_1 = require("../abstract_scheduler");
+const convert_1 = require("../convert");
+const help_1 = require("../help");
+const models_1 = require("../models");
+const strategies_1 = require("../strategies");
+const learning_steps_1 = require("../strategies/learning_steps");
+class BasicScheduler extends abstract_scheduler_1.AbstractScheduler {
+    constructor(card, now, algorithm, strategies) {
+        super(card, now, algorithm, strategies);
+        let learningStepStrategy = learning_steps_1.BasicLearningStepsStrategy;
+        if (this.strategies) {
+            const custom_strategy = this.strategies.get(strategies_1.StrategyMode.LEARNING_STEPS);
+            if (custom_strategy) {
+                learningStepStrategy = custom_strategy;
+            }
+        }
+        this.learningStepsStrategy = learningStepStrategy;
+    }
+    getLearningInfo(card, grade) {
+        const parameters = this.algorithm.parameters;
+        card.learning_steps = card.learning_steps || 0;
+        const steps_strategy = this.learningStepsStrategy(parameters, card.state, card.learning_steps);
+        const scheduled_minutes = Math.max(0, steps_strategy[grade]?.scheduled_minutes ?? 0);
+        const next_steps = Math.max(0, steps_strategy[grade]?.next_step ?? 0);
+        return {
+            scheduled_minutes,
+            next_steps,
+        };
+    }
+    applyLearningSteps(nextCard, grade, to_state) {
+        const { scheduled_minutes, next_steps } = this.getLearningInfo(this.current, grade);
+        if (scheduled_minutes > 0 &&
+            scheduled_minutes < 1440) {
+            nextCard.learning_steps = next_steps;
+            nextCard.scheduled_days = 0;
+            nextCard.state = to_state;
+            nextCard.due = (0, help_1.date_scheduler)(this.review_time, Math.round(scheduled_minutes), false);
+        }
+        else {
+            nextCard.state = models_1.State.Review;
+            if (scheduled_minutes >= 1440) {
+                nextCard.learning_steps = next_steps;
+                nextCard.due = (0, help_1.date_scheduler)(this.review_time, Math.round(scheduled_minutes), false);
+                nextCard.scheduled_days = Math.floor(scheduled_minutes / 1440);
+            }
+            else {
+                nextCard.learning_steps = 0;
+                const interval = this.algorithm.next_interval(nextCard.stability, this.elapsed_days);
+                nextCard.scheduled_days = interval;
+                nextCard.due = (0, help_1.date_scheduler)(this.review_time, interval, true);
+            }
+        }
+    }
+    newState(grade) {
+        const exist = this.next.get(grade);
+        if (exist) {
+            return exist;
+        }
+        const next = this.next_ds(this.elapsed_days, grade);
+        this.applyLearningSteps(next, grade, models_1.State.Learning);
+        const item = {
+            card: next,
+            log: this.buildLog(grade),
+        };
+        this.next.set(grade, item);
+        return item;
+    }
+    learningState(grade) {
+        const exist = this.next.get(grade);
+        if (exist) {
+            return exist;
+        }
+        const next = this.next_ds(this.elapsed_days, grade);
+        this.applyLearningSteps(next, grade, this.last.state);
+        const item = {
+            card: next,
+            log: this.buildLog(grade),
+        };
+        this.next.set(grade, item);
+        return item;
+    }
+    reviewState(grade) {
+        const exist = this.next.get(grade);
+        if (exist) {
+            return exist;
+        }
+        const interval = this.elapsed_days;
+        const retrievability = this.algorithm.forgetting_curve(interval, this.current.stability);
+        const next_again = this.next_ds(interval, models_1.Rating.Again, retrievability);
+        const next_hard = this.next_ds(interval, models_1.Rating.Hard, retrievability);
+        const next_good = this.next_ds(interval, models_1.Rating.Good, retrievability);
+        const next_easy = this.next_ds(interval, models_1.Rating.Easy, retrievability);
+        this.next_interval(next_hard, next_good, next_easy, interval);
+        this.next_state(next_hard, next_good, next_easy);
+        this.applyLearningSteps(next_again, models_1.Rating.Again, models_1.State.Relearning);
+        next_again.lapses += 1;
+        const item_again = {
+            card: next_again,
+            log: this.buildLog(models_1.Rating.Again),
+        };
+        const item_hard = {
+            card: next_hard,
+            log: super.buildLog(models_1.Rating.Hard),
+        };
+        const item_good = {
+            card: next_good,
+            log: super.buildLog(models_1.Rating.Good),
+        };
+        const item_easy = {
+            card: next_easy,
+            log: super.buildLog(models_1.Rating.Easy),
+        };
+        this.next.set(models_1.Rating.Again, item_again);
+        this.next.set(models_1.Rating.Hard, item_hard);
+        this.next.set(models_1.Rating.Good, item_good);
+        this.next.set(models_1.Rating.Easy, item_easy);
+        return this.next.get(grade);
+    }
+    next_ds(t, g, r) {
+        const next_state = this.algorithm.next_state({
+            difficulty: this.current.difficulty,
+            stability: this.current.stability,
+        }, t, g, r);
+        const card = convert_1.TypeConvert.card(this.current);
+        card.difficulty = next_state.difficulty;
+        card.stability = next_state.stability;
+        return card;
+    }
+    next_interval(next_hard, next_good, next_easy, interval) {
+        let hard_interval, good_interval;
+        hard_interval = this.algorithm.next_interval(next_hard.stability, interval);
+        good_interval = this.algorithm.next_interval(next_good.stability, interval);
+        hard_interval = Math.min(hard_interval, good_interval);
+        good_interval = Math.max(good_interval, hard_interval + 1);
+        const easy_interval = Math.max(this.algorithm.next_interval(next_easy.stability, interval), good_interval + 1);
+        next_hard.scheduled_days = hard_interval;
+        next_hard.due = (0, help_1.date_scheduler)(this.review_time, hard_interval, true);
+        next_good.scheduled_days = good_interval;
+        next_good.due = (0, help_1.date_scheduler)(this.review_time, good_interval, true);
+        next_easy.scheduled_days = easy_interval;
+        next_easy.due = (0, help_1.date_scheduler)(this.review_time, easy_interval, true);
+    }
+    next_state(next_hard, next_good, next_easy) {
+        next_hard.state = models_1.State.Review;
+        next_hard.learning_steps = 0;
+        next_good.state = models_1.State.Review;
+        next_good.learning_steps = 0;
+        next_easy.state = models_1.State.Review;
+        next_easy.learning_steps = 0;
+    }
+}
+exports.default = BasicScheduler;
+
+  },
+  "./impl/long_term_scheduler": function (module, exports, require) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const abstract_scheduler_1 = require("../abstract_scheduler");
+const convert_1 = require("../convert");
+const help_1 = require("../help");
+const models_1 = require("../models");
+class LongTermScheduler extends abstract_scheduler_1.AbstractScheduler {
+    newState(grade) {
+        const exist = this.next.get(grade);
+        if (exist) {
+            return exist;
+        }
+        this.current.scheduled_days = 0;
+        this.current.elapsed_days = 0;
+        const first_interval = 0;
+        const next_again = this.next_ds(first_interval, models_1.Rating.Again);
+        const next_hard = this.next_ds(first_interval, models_1.Rating.Hard);
+        const next_good = this.next_ds(first_interval, models_1.Rating.Good);
+        const next_easy = this.next_ds(first_interval, models_1.Rating.Easy);
+        this.next_interval(next_again, next_hard, next_good, next_easy, first_interval);
+        this.next_state(next_again, next_hard, next_good, next_easy);
+        this.update_next(next_again, next_hard, next_good, next_easy);
+        return this.next.get(grade);
+    }
+    next_ds(t, g, r) {
+        const next_state = this.algorithm.next_state({
+            difficulty: this.current.difficulty,
+            stability: this.current.stability,
+        }, t, g, r);
+        const card = convert_1.TypeConvert.card(this.current);
+        card.difficulty = next_state.difficulty;
+        card.stability = next_state.stability;
+        return card;
+    }
+    learningState(grade) {
+        return this.reviewState(grade);
+    }
+    reviewState(grade) {
+        const exist = this.next.get(grade);
+        if (exist) {
+            return exist;
+        }
+        const interval = this.elapsed_days;
+        const retrievability = this.algorithm.forgetting_curve(interval, this.current.stability);
+        const next_again = this.next_ds(interval, models_1.Rating.Again, retrievability);
+        const next_hard = this.next_ds(interval, models_1.Rating.Hard, retrievability);
+        const next_good = this.next_ds(interval, models_1.Rating.Good, retrievability);
+        const next_easy = this.next_ds(interval, models_1.Rating.Easy, retrievability);
+        this.next_interval(next_again, next_hard, next_good, next_easy, interval);
+        this.next_state(next_again, next_hard, next_good, next_easy);
+        next_again.lapses += 1;
+        this.update_next(next_again, next_hard, next_good, next_easy);
+        return this.next.get(grade);
+    }
+    next_interval(next_again, next_hard, next_good, next_easy, interval) {
+        let again_interval, hard_interval, good_interval, easy_interval;
+        again_interval = this.algorithm.next_interval(next_again.stability, interval);
+        hard_interval = this.algorithm.next_interval(next_hard.stability, interval);
+        good_interval = this.algorithm.next_interval(next_good.stability, interval);
+        easy_interval = this.algorithm.next_interval(next_easy.stability, interval);
+        again_interval = Math.min(again_interval, hard_interval);
+        hard_interval = Math.max(hard_interval, again_interval + 1);
+        good_interval = Math.max(good_interval, hard_interval + 1);
+        easy_interval = Math.max(easy_interval, good_interval + 1);
+        next_again.scheduled_days = again_interval;
+        next_again.due = (0, help_1.date_scheduler)(this.review_time, again_interval, true);
+        next_hard.scheduled_days = hard_interval;
+        next_hard.due = (0, help_1.date_scheduler)(this.review_time, hard_interval, true);
+        next_good.scheduled_days = good_interval;
+        next_good.due = (0, help_1.date_scheduler)(this.review_time, good_interval, true);
+        next_easy.scheduled_days = easy_interval;
+        next_easy.due = (0, help_1.date_scheduler)(this.review_time, easy_interval, true);
+    }
+    next_state(next_again, next_hard, next_good, next_easy) {
+        next_again.state = models_1.State.Review;
+        next_again.learning_steps = 0;
+        next_hard.state = models_1.State.Review;
+        next_hard.learning_steps = 0;
+        next_good.state = models_1.State.Review;
+        next_good.learning_steps = 0;
+        next_easy.state = models_1.State.Review;
+        next_easy.learning_steps = 0;
+    }
+    update_next(next_again, next_hard, next_good, next_easy) {
+        const item_again = {
+            card: next_again,
+            log: this.buildLog(models_1.Rating.Again),
+        };
+        const item_hard = {
+            card: next_hard,
+            log: super.buildLog(models_1.Rating.Hard),
+        };
+        const item_good = {
+            card: next_good,
+            log: super.buildLog(models_1.Rating.Good),
+        };
+        const item_easy = {
+            card: next_easy,
+            log: super.buildLog(models_1.Rating.Easy),
+        };
+        this.next.set(models_1.Rating.Again, item_again);
+        this.next.set(models_1.Rating.Hard, item_hard);
+        this.next.set(models_1.Rating.Good, item_good);
+        this.next.set(models_1.Rating.Easy, item_easy);
+    }
+}
+exports.default = LongTermScheduler;
+
+  },
+  "./index": function (module, exports, require) {
+"use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __exportStar = (this && this.__exportStar) || function(m, exports) {
+    for (var p in m) if (p !== "default" && !Object.prototype.hasOwnProperty.call(exports, p)) __createBinding(exports, m, p);
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.State = exports.Rating = void 0;
+__exportStar(require("./abstract_scheduler"), exports);
+__exportStar(require("./algorithm"), exports);
+__exportStar(require("./constant"), exports);
+__exportStar(require("./convert"), exports);
+__exportStar(require("./default"), exports);
+__exportStar(require("./fsrs"), exports);
+__exportStar(require("./help"), exports);
+__exportStar(require("./impl/basic_scheduler"), exports);
+__exportStar(require("./impl/long_term_scheduler"), exports);
+var models_1 = require("./models");
+Object.defineProperty(exports, "Rating", { enumerable: true, get: function () { return models_1.Rating; } });
+Object.defineProperty(exports, "State", { enumerable: true, get: function () { return models_1.State; } });
+__exportStar(require("./strategies"), exports);
+
+  },
+  "./models": function (module, exports, require) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.Rating = exports.State = void 0;
+var State;
+(function (State) {
+    State[State["New"] = 0] = "New";
+    State[State["Learning"] = 1] = "Learning";
+    State[State["Review"] = 2] = "Review";
+    State[State["Relearning"] = 3] = "Relearning";
+})(State || (exports.State = State = {}));
+var Rating;
+(function (Rating) {
+    Rating[Rating["Manual"] = 0] = "Manual";
+    Rating[Rating["Again"] = 1] = "Again";
+    Rating[Rating["Hard"] = 2] = "Hard";
+    Rating[Rating["Good"] = 3] = "Good";
+    Rating[Rating["Easy"] = 4] = "Easy";
+})(Rating || (exports.Rating = Rating = {}));
+
+  },
+  "./reschedule": function (module, exports, require) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.Reschedule = void 0;
+const convert_1 = require("./convert");
+const default_1 = require("./default");
+const error_1 = require("./error");
+const help_1 = require("./help");
+const models_1 = require("./models");
+class Reschedule {
+    constructor(fsrs) {
+        this.fsrs = fsrs;
+    }
+    replay(card, reviewed, rating) {
+        return this.fsrs.next(card, reviewed, rating);
+    }
+    handleManualRating(card, state, reviewed, elapsed_days, stability, difficulty, due) {
+        if (typeof state === 'undefined') {
+            throw new error_1.FSRSValidationError('reschedule: state is required for manual rating');
+        }
+        let log;
+        let next_card;
+        if (state === models_1.State.New) {
+            log = {
+                rating: models_1.Rating.Manual,
+                state: state,
+                due: due ?? reviewed,
+                stability: card.stability,
+                difficulty: card.difficulty,
+                elapsed_days: elapsed_days,
+                last_elapsed_days: card.elapsed_days,
+                scheduled_days: card.scheduled_days,
+                learning_steps: card.learning_steps,
+                review: reviewed,
+            };
+            next_card = (0, default_1.createEmptyCard)(reviewed);
+            next_card.last_review = reviewed;
+        }
+        else {
+            if (typeof due === 'undefined') {
+                throw new error_1.FSRSValidationError('reschedule: due is required for manual rating');
+            }
+            const scheduled_days = (0, help_1.date_diff)(due, reviewed, 'days');
+            log = {
+                rating: models_1.Rating.Manual,
+                state: card.state,
+                due: card.last_review || card.due,
+                stability: card.stability,
+                difficulty: card.difficulty,
+                elapsed_days: elapsed_days,
+                last_elapsed_days: card.elapsed_days,
+                scheduled_days: card.scheduled_days,
+                learning_steps: card.learning_steps,
+                review: reviewed,
+            };
+            next_card = {
+                ...card,
+                state: state,
+                due: due,
+                last_review: reviewed,
+                stability: stability || card.stability,
+                difficulty: difficulty || card.difficulty,
+                elapsed_days: elapsed_days,
+                scheduled_days: scheduled_days,
+                reps: card.reps + 1,
+            };
+        }
+        return { card: next_card, log };
+    }
+    reschedule(current_card, reviews) {
+        const collections = [];
+        let cur_card = (0, default_1.createEmptyCard)(current_card.due);
+        for (const review of reviews) {
+            let item;
+            review.review = convert_1.TypeConvert.time(review.review);
+            if (review.rating === models_1.Rating.Manual) {
+                let interval = 0;
+                if (cur_card.state !== models_1.State.New && cur_card.last_review) {
+                    interval = (0, help_1.date_diff)(review.review, cur_card.last_review, 'days');
+                }
+                item = this.handleManualRating(cur_card, review.state, review.review, interval, review.stability, review.difficulty, review.due ? convert_1.TypeConvert.time(review.due) : undefined);
+            }
+            else {
+                item = this.replay(cur_card, review.review, review.rating);
+            }
+            collections.push(item);
+            cur_card = item.card;
+        }
+        return collections;
+    }
+    calculateManualRecord(current_card, now, record_log_item, update_memory) {
+        if (!record_log_item) {
+            return null;
+        }
+        const { card: reschedule_card, log } = record_log_item;
+        const cur_card = convert_1.TypeConvert.card(current_card);
+        if (cur_card.due.getTime() === reschedule_card.due.getTime()) {
+            return null;
+        }
+        cur_card.scheduled_days = (0, help_1.date_diff)(reschedule_card.due, cur_card.due, 'days');
+        return this.handleManualRating(cur_card, reschedule_card.state, convert_1.TypeConvert.time(now), log.elapsed_days, update_memory ? reschedule_card.stability : undefined, update_memory ? reschedule_card.difficulty : undefined, reschedule_card.due);
+    }
+}
+exports.Reschedule = Reschedule;
+
+  },
+  "./strategies/index": function (module, exports, require) {
+"use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __exportStar = (this && this.__exportStar) || function(m, exports) {
+    for (var p in m) if (p !== "default" && !Object.prototype.hasOwnProperty.call(exports, p)) __createBinding(exports, m, p);
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+__exportStar(require("./learning_steps"), exports);
+__exportStar(require("./seed"), exports);
+__exportStar(require("./types"), exports);
+
+  },
+  "./strategies/learning_steps": function (module, exports, require) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.BasicLearningStepsStrategy = exports.ConvertStepUnitToMinutes = void 0;
+const error_1 = require("../error");
+const models_1 = require("../models");
+const ConvertStepUnitToMinutes = (step) => {
+    const unit = step.slice(-1);
+    const value = parseInt(step.slice(0, -1), 10);
+    if (Number.isNaN(value) || !Number.isFinite(value) || value < 0) {
+        throw new error_1.FSRSValidationError(`Invalid step value: ${step}`);
+    }
+    switch (unit) {
+        case 'm':
+            return value;
+        case 'h':
+            return value * 60;
+        case 'd':
+            return value * 1440;
+        default:
+            throw new error_1.FSRSValidationError(`Invalid step unit: ${step}, expected m/h/d`);
+    }
+};
+exports.ConvertStepUnitToMinutes = ConvertStepUnitToMinutes;
+const BasicLearningStepsStrategy = (params, state, cur_step) => {
+    const learning_steps = state === models_1.State.Relearning || state === models_1.State.Review
+        ? params.relearning_steps
+        : params.learning_steps;
+    const steps_length = learning_steps.length;
+    if (steps_length === 0 || cur_step >= steps_length)
+        return {};
+    const firstStep = learning_steps[0];
+    const toMinutes = exports.ConvertStepUnitToMinutes;
+    const getAgainInterval = () => {
+        return toMinutes(firstStep);
+    };
+    const getHardInterval = () => {
+        if (steps_length === 1)
+            return Math.round(toMinutes(firstStep) * 1.5);
+        const nextStep = learning_steps[1];
+        return Math.round((toMinutes(firstStep) + toMinutes(nextStep)) / 2);
+    };
+    const getStepInfo = (index) => {
+        if (index < 0 || index >= steps_length) {
+            return null;
+        }
+        else {
+            return learning_steps[index];
+        }
+    };
+    const getGoodMinutes = (step) => {
+        return toMinutes(step);
+    };
+    const result = {};
+    const step_info = getStepInfo(Math.max(0, cur_step));
+    if (state === models_1.State.Review) {
+        result[models_1.Rating.Again] = {
+            scheduled_minutes: toMinutes(step_info),
+            next_step: 0,
+        };
+        return result;
+    }
+    else {
+        result[models_1.Rating.Again] = {
+            scheduled_minutes: getAgainInterval(),
+            next_step: 0,
+        };
+        result[models_1.Rating.Hard] = {
+            scheduled_minutes: getHardInterval(),
+            next_step: cur_step,
+        };
+        const next_info = getStepInfo(cur_step + 1);
+        if (next_info) {
+            const nextMin = getGoodMinutes(next_info);
+            if (nextMin) {
+                result[models_1.Rating.Good] = {
+                    scheduled_minutes: Math.round(nextMin),
+                    next_step: cur_step + 1,
+                };
+            }
+        }
+    }
+    return result;
+};
+exports.BasicLearningStepsStrategy = BasicLearningStepsStrategy;
+
+  },
+  "./strategies/seed": function (module, exports, require) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.DefaultInitSeedStrategy = DefaultInitSeedStrategy;
+exports.GenSeedStrategyWithCardId = GenSeedStrategyWithCardId;
+function DefaultInitSeedStrategy() {
+    const time = this.review_time.getTime();
+    const reps = this.current.reps;
+    const mul = this.current.difficulty * this.current.stability;
+    return `${time}_${reps}_${mul}`;
+}
+function GenSeedStrategyWithCardId(card_id_field) {
+    return function () {
+        const card_id = Reflect.get(this.current, card_id_field) ?? 0;
+        const reps = this.current.reps;
+        return String(card_id + reps || 0);
+    };
+}
+
+  },
+  "./strategies/types": function (module, exports, require) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.StrategyMode = void 0;
+var StrategyMode;
+(function (StrategyMode) {
+    StrategyMode["SCHEDULER"] = "Scheduler";
+    StrategyMode["LEARNING_STEPS"] = "LearningSteps";
+    StrategyMode["SEED"] = "Seed";
+})(StrategyMode || (exports.StrategyMode = StrategyMode = {}));
+
+  },
+  "./types": function (module, exports, require) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+
+  }
+  };
+  const cache = {};
+  const resolver = (de, alvo) => {
+    const partes = de.split('/').slice(0, -1);
+    alvo.split('/').forEach((p) => { if (p === '..') partes.pop(); else if (p !== '.') partes.push(p); });
+    const base = partes.join('/');
+    return fontes[base] ? base : base + '/index';
+  };
+  const carregar = (id) => {
+    if (cache[id]) return cache[id].exports;
+    if (!fontes[id]) throw new Error('ts-fsrs: módulo ausente ' + id);
+    const module = { exports: {} }; cache[id] = module;
+    fontes[id](module, module.exports, (alvo) => carregar(resolver(id, alvo)));
+    return module.exports;
+  };
+  return carregar('./index');
+})();
+
 "use strict";
 const { useState, useEffect, useMemo, useCallback, useRef } = React;
-const APP_VERSION = "1.8.0";
+const APP_VERSION = "2.1.1";
 /* ============================================================
-   PLANEJAMENTO DE ESTUDOS — residência 2027
-   Cronograma: MEDPlanner | MEDCURSO 2026 (Notion)
+   PLANEJAMENTO DE ESTUDOS — provas de residência (Unifesp e USP-SP)
+   Cronograma padrão: MEDPlanner | MEDCURSO 2026 (Notion); outro curso entra pelo importador
    Bônus: Estatísticas de Aula Bônus USP-SP e Unifesp (2021-2025)
-   Capacidade medida em PONTOS por semana:
-   aula 5 · bônus 3 · questões 2 · revisão (flashcards) 1
+   Meta semanal em PONTOS: aula 5 · bônus 3 · questões 2 · revisão (flashcards) 1
+   Capacidade: minutos por dia, a partir dos blocos do internato e da escala de cada mês
+   (cada ponto vale "minPorPonto" minutos); sem internato configurado, pontos fixos por semana
    ============================================================ */
 // Tema no estilo do Claude em modo noturno: cinzas quentes, texto marfim e acento coral/terracota
 // (todas as cores de texto passam no contraste mínimo WCAG AA de 4,5:1 sobre os fundos usados)
@@ -37,6 +1654,7 @@ function corDoProgresso(pct) {
 }
 const AREAS = { "CLÍNICA": "#CDBFA8", "CIRURGIA": "#86A9CF", "PEDIATRIA": "#D490AE", "GO": "#A992D4", "PREVENTIVA": "#93BC80" };
 const areaColor = (a) => AREAS[a] || C.ink2;
+const NOME_AREA = { "CLÍNICA": "Clínica", "CIRURGIA": "Cirurgia", "PEDIATRIA": "Pediatria", "GO": "Ginecologia e Obstetrícia", "PREVENTIVA": "Preventiva" };
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const parse = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
 const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return iso(d); };
@@ -44,9 +1662,12 @@ const diffDays = (a, b) => Math.round((parse(b) - parse(a)) / 86400000);
 // "hoje" sempre no horário de São Paulo, qualquer que seja o fuso do aparelho
 const FUSO = "America/Sao_Paulo";
 const hojeISO = () => dataISO(Date.now());
+let FMT_ISO = null; // criar o formatador custa caro: um só para o app inteiro
 function dataISO(ms) {
     try {
-        return new Intl.DateTimeFormat("en-CA", { timeZone: FUSO, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms));
+        if (!FMT_ISO)
+            FMT_ISO = new Intl.DateTimeFormat("en-CA", { timeZone: FUSO, year: "numeric", month: "2-digit", day: "2-digit" });
+        return FMT_ISO.format(new Date(ms));
     }
     catch {
         return iso(new Date(ms));
@@ -72,8 +1693,8 @@ const ESCADA = [
 const CONCLUIDO = 7;
 const TRILHAS = { A: [25, 20, 15, 10, 5], B: [15, 10, 10, 5, 5], C: [10, 10, 5, 5, 5], ND: [10, 10, 5, 5, 5] };
 const qEtapa = (t, e) => (e < 1 ? 0 : (TRILHAS[t] || TRILHAS.ND)[Math.min(e - 1, 4)]);
-/* ---------- cronograma ---------- */
-const CRONO = [
+/* ---------- cronograma padrão (MEDCURSO 2026) ---------- */
+const CRONO_PADRAO = [
     ["01", "GO", "Ciclo menstrual e anticoncepção", "A"], ["01", "CLÍNICA", "Glomerulopatias I (nefrítica, GNRP)", "C"],
     ["02", "GO", "Amenorreia e ovário policístico", "A"], ["02", "CLÍNICA", "Glomerulopatias II (síndrome nefrótica)", "C"],
     ["03", "CIRURGIA", "Trauma I: avaliação inicial e trauma de tórax", "C"], ["03", "CIRURGIA", "Trauma II: abdome, pelve e TCE", "A"],
@@ -121,7 +1742,7 @@ const CRONO = [
     ["46", "CIRURGIA", "Ortopedia I", "C"], ["46", "CIRURGIA", "Ortopedia II", "C"],
 ];
 /* ---------- aulas bônus: [nome, ★USP-SP, ★Unifesp, semanaEstimada] ---------- */
-const BONUS = {
+const BONUS_PADRAO = {
     "01": [["Incongruência de gênero", 0, 0], ["Síndrome pré-menstrual e SDPM", 0, 0], ["Alport", 0, 0]],
     "03": [["Trauma cervical", 0, 0], ["Trauma abdominal: lesões específicas", 1, 1], ["Lesões de extremidades", 0, 0],
         ["Trauma diafragmático", 1, 2, 1], ["Lesão renal", 1, 1, 1], ["Trauma da coluna vertebral e raquimedular", 0, 2, 1]],
@@ -194,8 +1815,27 @@ const BONUS = {
     "45": [["Herpes-zóster", 1, 0], ["Piodermites", 1, 0], ["Acne vulgar", 0, 0], ["Mpox", 0, 0], ["Angioedema hereditário", 0, 0]],
     "46": [["Doenças periarticulares", 0, 1, 1]],
 };
+/* ---------- curso ativo ----------
+   Sem curso importado, vale o MEDCURSO 2026 acima, com os ids de sempre ("b0", "x01_0"...).
+   Um curso importado traz o próprio cronograma e ids com prefixo próprio, para não se confundir
+   com o progresso do curso anterior (no histórico, nas metas adiadas e na associação do Anki).
+   curso = { id, nome, inicio, crono: [[semana, área, tema, trilha]], bonus: { semana: [[nome, ★USP, ★Unifesp, extra]] } } */
+let CRONO = CRONO_PADRAO, BONUS = BONUS_PADRAO, PREFIXO = "";
+const ordemDe = (crono) => [...new Set(crono.map((c) => Number(c[0])))].sort((a, b) => a - b);
+let ORDEM_SEMANAS = ordemDe(CRONO);
+const cronoDe = (curso) => (curso && Array.isArray(curso.crono) && curso.crono.length ? curso.crono : CRONO_PADRAO);
+const bonusDe = (curso) => (curso && Array.isArray(curso.crono) && curso.crono.length ? curso.bonus || {} : BONUS_PADRAO);
+const prefixoDe = (curso) => (curso && Array.isArray(curso.crono) && curso.crono.length ? curso.id + "_" : "");
+function ativarCurso(curso) {
+    CRONO = cronoDe(curso);
+    BONUS = bonusDe(curso);
+    PREFIXO = prefixoDe(curso);
+    ORDEM_SEMANAS = ordemDe(CRONO);
+    return curso || null;
+}
+const nomeDoCurso = (curso) => (curso && curso.nome) || "MEDCURSO 2026";
 const DEFAULT_CFG = {
-    dataProva: "2027-10-24", nomeProva: "Prova alvo (data provisória)",
+    dataProva: "2027-11-28", nomeProva: "Unifesp (data provisória)",
     pontosSemana: 40, tetoAdiado: 0.30, janelaRedistribuicao: 3,
     maxRevisoes: 6, maxBonus: 3,
     fimCronograma: "2026-11-20", // última aula do extensivo
@@ -209,6 +1849,9 @@ const DEFAULT_CFG = {
     bancaFoco: "ambas", incluirBaixaPrioridade: true, semanasAdiamentoBonus: 4,
     ankiMapa: {}, ankiAuto: true,
     provisorio: true,
+    // capacidade por dia: minutos que cada ponto representa e os blocos do internato (null = pontos fixos por semana)
+    minPorPonto: 18,
+    internato: null, // { inicio: "AAAA-MM-DD", blocos: [{ id, nome, perfil, semanas }], perfis: { id: {...} } }
 };
 const KEY = "estudos:v9";
 const load = async (k, f) => { try {
@@ -254,20 +1897,19 @@ function seed(cfg, hoje) {
                     ult = k;
             etapa = Math.min(ult + 1, CONCLUIDO);
         }
-        return { id: "b" + i, semana, area, tema, tier, etapa, dataAula };
+        return { id: PREFIXO + "b" + i, semana, area, tema, tier, etapa, dataAula };
     });
 }
-// semanas do extensivo, em ordem (a base do MEDPlanner não tem a 07)
-const ORDEM_SEMANAS = [...new Set(CRONO.map((c) => Number(c[0])))].sort((a, b) => a - b);
+// semanas do curso, em ordem (ORDEM_SEMANAS, junto do curso ativo; a base do MEDCURSO 2026 não tem a 07)
 // posição na lista; uma semana ausente (a 07) conta como a próxima que existe
 const indiceSemana = (n) => { const i = ORDEM_SEMANAS.findIndex((x) => x >= Number(n)); return i < 0 ? ORDEM_SEMANAS.length - 1 : i; };
 const semanaDepoisDe = (n, passos) => {
     const i = indiceSemana(n), j = i + passos - (ORDEM_SEMANAS[i] === Number(n) || passos <= 0 ? 0 : 1);
     return ORDEM_SEMANAS[Math.min(ORDEM_SEMANAS.length - 1, Math.max(0, j))];
 };
-const seedBonus = () => {
+const seedBonus = (tabela = BONUS, prefixo = PREFIXO) => {
     const out = [];
-    Object.entries(BONUS).forEach(([semana, l]) => l.forEach(([nome, usp, uni, est], j) => out.push({ id: "x" + semana + "_" + j, semana, nome, usp, uni, extra: !!est, feito: false })));
+    Object.entries(tabela).forEach(([semana, l]) => l.forEach(([nome, usp, uni, est], j) => out.push({ id: prefixo + "x" + semana + "_" + j, semana, nome, usp, uni, extra: !!est, feito: false })));
     return out;
 };
 // avança um tema até depois da etapa "ate", guardando o estado anterior de cada etapa pulada
@@ -290,6 +1932,185 @@ function voltarBloco(b, et) {
 }
 const pesoBonus = (b, cfg) => cfg.bancaFoco === "usp" ? b.usp : cfg.bancaFoco === "unifesp" ? b.uni : Math.max(b.usp, b.uni);
 /* ============================================================
+   INTERNATO — capacidade em minutos por dia
+   Cada bloco do internato tem um perfil (minutos num dia comum, em dia de plantão, no
+   pós-plantão e na folga). A escala do mês marca os dias: pd = plantão diurno, pn = plantão
+   noturno ou de 24 h (o dia seguinte vira pós-plantão), fo = folga, se = sem estudo.
+   Enquanto a escala de um mês não sai, o app desconta os plantões esperados do perfil e
+   planeja com folga de segurança. A meta da semana continua em pontos: minutos ÷ minPorPonto.
+   ============================================================ */
+const PERFIS_PADRAO = {
+    ambulatorio: { nome: "Ambulatório", util: 180, folga: 240, plantao: 30, pos: 90, plantoesSemana: 0 },
+    enfermaria: { nome: "Enfermaria", util: 120, folga: 240, plantao: 30, pos: 60, plantoesSemana: 1 },
+    uti: { nome: "UTI ou pronto-socorro", util: 60, folga: 240, plantao: 20, pos: 45, plantoesSemana: 1 },
+    leve: { nome: "Férias ou estágio leve", util: 300, folga: 300, plantao: 30, pos: 90, plantoesSemana: 0 },
+};
+const MARGEM_SEM_ESCALA = 0.8;
+const MARCAS = { pd: "Plantão diurno", pn: "Plantão noturno ou 24 h", fo: "Folga", se: "Sem estudo" };
+const SEQUENCIA_MARCAS = ["", "pd", "pn", "fo", "se"];
+const TIPO_DIA = { util: "Dia comum", fds: "Fim de semana", pd: "Plantão diurno", pn: "Plantão noturno ou 24 h",
+    pos: "Pós-plantão", fo: "Folga", se: "Sem estudo", fixo: "Capacidade fixa" };
+const perfisDe = (cfg) => {
+    const proprios = (cfg.internato && cfg.internato.perfis) || {}, out = {};
+    [...new Set([...Object.keys(PERFIS_PADRAO), ...Object.keys(proprios)])]
+        .forEach((k) => { out[k] = { ...(PERFIS_PADRAO[k] || PERFIS_PADRAO.enfermaria), ...(proprios[k] || {}) }; });
+    return out;
+};
+// Calendário do 6º ano da EPM/Unifesp 2027 (matriz dos dois blocos, 1º e 2º semestres). Cada rodízio lista o grupo
+// de cada ciclo; os rodízios de meio ciclo trazem [1ª metade, 2ª metade] com o subgrupo. O perfil de carga é uma
+// estimativa inicial (pronto-socorro e UTI pesados; enfermarias médios), para ajustar em Dados › Internato.
+const UNIFESP_2027 = {
+    inicio: "2027-01-04",
+    // [início, início da 2ª metade, fim]
+    ciclos: [["2027-01-04", "2027-01-18", "2027-01-31"], ["2027-02-01", "2027-02-19", "2027-03-07"], ["2027-03-08", "2027-03-22", "2027-04-04"],
+        ["2027-04-05", "2027-04-19", "2027-05-02"], ["2027-05-03", "2027-05-17", "2027-05-30"],
+        ["2027-06-07", "2027-06-21", "2027-07-04"], ["2027-07-05", "2027-07-19", "2027-08-01"], ["2027-08-02", "2027-08-16", "2027-08-29"],
+        ["2027-08-30", "2027-09-20", "2027-10-03"], ["2027-10-04", "2027-10-18", "2027-10-31"]],
+    ferias: ["2027-05-31", "2027-06-06"],
+    rodizios: [
+        ["Anestesiologia, Dor e Medicina Intensiva", "uti", "AEDCB" + "FJIHG"],
+        ["Emergências Cirúrgicas e Atendimento Pré-Hospitalar", "uti", "BAEDC" + "GFJIH"],
+        ["Atenção Integral ao Idoso (Geriatria e Cuidados Paliativos)", "enfermaria", "CBAED" + "HGFJI"],
+        ["Emergências Clínicas", "uti", "DCBAE" + "IHGFJ"],
+        ["Emergências Cardiovasculares", "uti", "E1E2 D1D2 C1C2 B1B2 A1A2 J1J2 I1I2 H1H2 G1G2 F1F2"],
+        ["Pronto-Socorro de Neurologia", "uti", "E2E1 D2D1 C2C1 B2B1 A2A1 J2J1 I2I1 H2H1 G2G1 F2F1"],
+        ["Emergências Ortopédicas e Traumatológicas", "uti", "F1F2 J1J2 I1I2 H1H2 G1G2 A1A2 E1E2 D1D2 C1C2 B1B2"],
+        ["Neurocirurgia", "enfermaria", "F2F1 J2J1 I2I1 H2H1 G2G1 A2A1 E2E1 D2D1 C2C1 B2B1"],
+        ["Emergências Pediátricas", "uti", "GFJIH" + "BAEDC"],
+        ["Enfermaria de Pediatria", "enfermaria", "HGFJI" + "CBAED"],
+        ["Pediatria Neonatal", "enfermaria", "IHGFJ" + "DCBAE"],
+        ["Obstetrícia", "enfermaria", "JIHGF" + "EDCBA"],
+    ],
+};
+// blocos do internato de um grupo (A a J) e subgrupo (1 ou 2), em ordem, com as férias de junho
+function blocosUnifesp2027(grupo, sub) {
+    const g = String(grupo).toUpperCase(), sg = g + sub, dias = (a, b) => diffDays(a, b) + 1, out = [];
+    const add = (nome, perfil, ini, fim) => out.push({ id: "u" + out.length, nome, perfil, semanas: dias(ini, fim) / 7, ini });
+    UNIFESP_2027.ciclos.forEach(([ini, meio, fim], c) => {
+        if (c === 5)
+            add("Férias", "leve", UNIFESP_2027.ferias[0], UNIFESP_2027.ferias[1]);
+        UNIFESP_2027.rodizios.forEach(([nome, perfil, seq]) => {
+            if (seq.includes(" ")) {
+                const [m1, m2] = [seq.split(" ")[c].slice(0, 2), seq.split(" ")[c].slice(2)];
+                if (m1 === sg)
+                    add(nome, perfil, ini, addDays(meio, -1));
+                if (m2 === sg)
+                    add(nome, perfil, meio, fim);
+            }
+            else if (seq[c] === g)
+                add(nome, perfil, ini, fim);
+        });
+    });
+    return out.sort((a, b) => (a.ini < b.ini ? -1 : 1)).map(({ ini, ...b }) => b);
+}
+// blocos com as datas calculadas: cada um começa no dia seguinte ao fim do anterior
+function blocosInternato(cfg) {
+    const it = cfg.internato;
+    if (!it || !it.inicio || !Array.isArray(it.blocos))
+        return [];
+    let d = it.inicio;
+    return it.blocos.map((b) => {
+        const dias = Math.max(1, Math.round((Number(b.semanas) || 1) * 7));
+        const ini = d, fim = addDays(d, dias - 1);
+        d = addDays(fim, 1);
+        return { ...b, ini, fim };
+    });
+}
+const mesConfirmado = (escala, data) => !!(escala && escala[data.slice(0, 7)]);
+// minutos disponíveis num dia e o motivo
+function infoDia(data, cfg, escala = {}, blocosInt = blocosInternato(cfg)) {
+    const marca = escala[data] || "", anterior = escala[addDays(data, -1)];
+    const bl = blocosInt.find((b) => b.ini <= data && data <= b.fim) || null;
+    if (!bl) {
+        // fora do internato: os pontos fixos da semana, divididos igualmente pelos 7 dias
+        const base = (cfg.pontosSemana * cfg.minPorPonto) / 7;
+        return { data, min: marca === "se" ? 0 : base, tipo: marca === "se" ? "se" : "fixo", marca, bloco: null, provisorio: false };
+    }
+    const p = perfisDe(cfg)[bl.perfil] || PERFIS_PADRAO.enfermaria;
+    const dow = parse(data).getDay(), fds = dow === 0 || dow === 6;
+    let tipo, min;
+    if (marca === "se") {
+        tipo = "se";
+        min = 0;
+    }
+    else if (marca === "pd" || marca === "pn") {
+        tipo = marca;
+        min = p.plantao;
+    }
+    else if (marca === "fo") {
+        tipo = "fo";
+        min = p.folga;
+    }
+    else if (anterior === "pn") {
+        tipo = "pos";
+        min = p.pos;
+    }
+    else {
+        tipo = fds ? "fds" : "util";
+        min = fds ? p.folga : p.util;
+    }
+    let provisorio = false;
+    if (!marca && tipo !== "pos" && !mesConfirmado(escala, data) && p.plantoesSemana > 0) {
+        // escala ainda não saiu: desconta, espalhado pela semana, o que os plantões esperados tiram (o dia e o pós)
+        const perda = (p.plantoesSemana * Math.max(0, 2 * p.util - p.plantao - p.pos)) / 7;
+        min = Math.max(0, (min - perda) * MARGEM_SEM_ESCALA);
+        provisorio = true;
+    }
+    return { data, min: Math.round(min), tipo, marca, bloco: bl, provisorio };
+}
+// os 7 dias de uma semana (sábado a sexta) e a capacidade dela em pontos
+function capacidadeSemana(seg, cfg, escala = {}, blocosInt = blocosInternato(cfg)) {
+    const dias = Array.from({ length: 7 }, (_, i) => infoDia(addDays(seg, i), cfg, escala, blocosInt));
+    const f = fatorCarga(seg, cfg);
+    // sem internato nem marcas na semana: exatamente a capacidade fixa de antes
+    const fixa = dias.every((d) => !d.bloco && !d.marca);
+    const minutos = dias.reduce((a, d) => a + d.min, 0);
+    const cap = fixa ? Math.max(3, Math.round(cfg.pontosSemana * f))
+        : Math.max(minutos > 0 ? 1 : 0, Math.round((minutos / Math.max(1, cfg.minPorPonto)) * f));
+    return { dias, cap, f, minutos: Math.round(minutos * f), provisoria: dias.some((d) => d.provisorio) };
+}
+const minutosItem = (it, cfg) => Math.round((it.peso || 0) * cfg.minPorPonto);
+// Plano do dia: distribui o que falta da meta da semana pelos dias que restam, sem passar dos minutos de cada um.
+// Cada item vai para o primeiro dia em que cabe; as questões pós-aula, nunca antes da própria aula. O que não cabe
+// em dia nenhum fica no dia com mais folga, marcado como excedente. Hoje desconta o que já foi feito hoje.
+// reserva: minutos de flashcards previstos por dia (fora das revisões do plano), descontados do tempo de cada dia
+function planoDosDias(sem, cfg, escala, hoje, regSemana, reserva = null) {
+    if (!sem)
+        return [];
+    const blocosInt = blocosInternato(cfg);
+    const fim = addDays(sem.seg, 6), f = fatorCarga(sem.seg, cfg);
+    const s = regSemana || { planejados: [], feitos: [], dia: {} };
+    const feitos = new Set(s.feitos || []), quando = s.dia || {};
+    const feitoHoje = (s.planejados || []).filter((p) => feitos.has(p.id) && quando[p.id] === hoje)
+        .reduce((a, p) => a + Math.round((p.peso || 0) * cfg.minPorPonto), 0);
+    const dias = [];
+    for (let d = hoje < sem.seg ? sem.seg : hoje; d <= fim; d = addDays(d, 1)) {
+        const info = infoDia(d, cfg, escala, blocosInt), cap = Math.round(info.min * f), flash = Math.min(cap, (reserva && reserva[d]) || 0);
+        dias.push({ ...info, cap, flash, livre: (d === hoje ? cap - feitoHoje : cap) - flash, feitoHoje: d === hoje ? feitoHoje : 0, itens: [] });
+    }
+    if (!dias.length)
+        return dias;
+    const diaDoItem = new Map();
+    sem.itens.filter((it) => !feitos.has(it.id)).forEach((it) => {
+        const m = minutosItem(it, cfg);
+        // questões da aula desta semana: no mesmo dia da aula ou depois
+        const aula = it.tipo === "questoes" && it.etapaItem === 1 ? diaDoItem.get(it.blocoId + ":0") : undefined;
+        const de = aula === undefined ? 0 : aula;
+        let k = dias.findIndex((x, i) => i >= de && x.livre >= m);
+        let excede = false;
+        if (k < 0) {
+            excede = true;
+            k = de;
+            dias.forEach((x, i) => { if (i >= de && x.livre > dias[k].livre)
+                k = i; });
+        }
+        dias[k].itens.push({ ...it, minutos: m, excede });
+        dias[k].livre -= m;
+        diaDoItem.set(it.id, k);
+    });
+    return dias;
+}
+/* ============================================================
    MOTOR — capacidade em pontos, alocação semanal
    ============================================================ */
 function fatorCarga(seg, cfg) {
@@ -308,9 +2129,12 @@ function vencimento(b, e, hoje) {
 }
 // jaFeito: pontos e quantidades já cumpridos na semana atual, que continuam ocupando a capacidade dela
 // manter: assuntos que você escolheu manter na semana atual (entram nela logo depois das aulas da semana)
-function construir(blocos, bonus, cfg, hoje, adiados, fora = new Set(), bonusAdiado = {}, jaFeito = null, manter = null) {
+function construir(blocos, bonus, cfg, hoje, adiados, fora = new Set(), bonusAdiado = {}, jaFeito = null, manter = null, escala = {}) {
     const seg0 = sabado(hoje);
     const nAdi = (id) => adiados[id] || 0;
+    const blocosInt = blocosInternato(cfg);
+    // curso que ainda não começou: a semana 1 cai na semana do início, não na atual
+    const espera = cfg.semanaBaseSeg && cfg.semanaBaseSeg > seg0 ? Math.round(diffDays(seg0, cfg.semanaBaseSeg) / 7) : 0;
     const aulas = [], questoes = [], revisoes = [];
     const mk = (b, e, extra) => ({ ...b, id: b.id + ":" + e, blocoId: b.id, etapaItem: e,
         rotulo: ESCADA[e].nome, questoes: qEtapa(b.tier, e), ...extra });
@@ -351,13 +2175,13 @@ function construir(blocos, bonus, cfg, hoje, adiados, fora = new Set(), bonusAdi
     // cada aula pertence à sua semana do extensivo; as pendentes de semanas anteriores caem na semana 0
     const idxSemana = indiceSemana;
     const baseIdx = idxSemana(cfg.semanaAtual);
-    const alvoDaAula = (b) => Math.max(0, idxSemana(b.semana) - baseIdx);
+    const alvoDaAula = (b) => Math.max(0, idxSemana(b.semana) - baseIdx) + espera;
     const semanas = [];
     const bucket = (i) => {
         while (semanas.length <= i) {
             const seg = addDays(seg0, 7 * semanas.length);
-            const f = fatorCarga(seg, cfg);
-            semanas.push({ seg, cap: Math.max(3, Math.round(cfg.pontosSemana * f)), fator: f,
+            const c = capacidadeSemana(seg, cfg, escala, blocosInt), f = c.f;
+            semanas.push({ seg, cap: c.cap, fator: f, minutos: c.minutos, provisoria: c.provisoria,
                 maxRev: Math.max(1, Math.round(cfg.maxRevisoes * f)), maxBns: Math.max(1, Math.round(cfg.maxBonus * f)),
                 itens: [], pontos: 0, pAdi: 0, nRev: 0, nBns: 0 });
         }
@@ -384,7 +2208,8 @@ function construir(blocos, bonus, cfg, hoje, adiados, fora = new Set(), bonusAdi
             b.nBns++;
         return i;
     };
-    const cabe = (b, it, adi) => ((b.pontos === 0 && !b.itens.length) || b.pontos + it.peso <= b.cap + 0.01)
+    // semana sem nenhum minuto (só dias sem estudo) não recebe nada; as aulas da própria semana entram mesmo assim
+    const cabe = (b, it, adi) => b.cap > 0 && ((b.pontos === 0 && !b.itens.length) || b.pontos + it.peso <= b.cap + 0.01)
         // metas adiadas: até o teto da semana, mas sempre ao menos uma (uma aula de 5 pts nunca fica sem lugar)
         && (!adi || b.pAdi === 0 || b.pAdi + it.peso <= b.cap * cfg.tetoAdiado + 0.01)
         && (it.tipo !== "revisao" || b.nRev < b.maxRev) && (it.tipo !== "bonus" || b.nBns < b.maxBns);
@@ -401,11 +2226,13 @@ function construir(blocos, bonus, cfg, hoje, adiados, fora = new Set(), bonusAdi
         const ate = it.tipo === "bonus" && bonusAdiado[it.id];
         return ate ? Math.max(0, Math.ceil(diffDays(seg0, ate) / 7)) : 0;
     };
-    const min0 = (it) => Math.max(fora.has(it.id) ? 1 : 0, voltaBonus(it), it.tipo === "questoes" && it.etapaItem === 1 ? alvoDaAula(it) : 0);
+    // num curso importado, a bônus só entra a partir da semana em que é liberada (no MEDCURSO 2026, já todas liberadas)
+    const liberacao = (it) => (PREFIXO && it.tipo === "bonus" ? alvoDaAula(it) : 0);
+    const min0 = (it) => Math.max(fora.has(it.id) ? 1 : 0, voltaBonus(it), liberacao(it), it.tipo === "questoes" && it.etapaItem === 1 ? alvoDaAula(it) : 0);
     // pode ser mantido na semana atual: não é aula de semana futura (essas já têm semana), nem questões
     // antes da aula, nem bônus que você trocou. Questões de uma aula ainda não vista dependem dela (ver pares).
     const aulaDoPar = new Map(aulas.map((a) => [a.par.id, a]));
-    const podeFixar = (it) => !fora.has(it.id) && !(it.tipo === "aula" && idxSemana(it.semana) - baseIdx > 0)
+    const podeFixar = (it) => !fora.has(it.id) && !(it.tipo === "aula" && alvoDaAula(it) > 0) && liberacao(it) === 0
         && voltaBonus(it) === 0 && !(it.tipo === "questoes" && it.etapaItem === 1 && alvoDaAula(it) > 0)
         && (!aulaDoPar.has(it.id) || podeFixar(aulaDoPar.get(it.id)));
     const fixados = new Set();
@@ -469,29 +2296,47 @@ function paraNuvem(st) {
     st.blocos.forEach((b) => { blocos[b.id] = { etapa: b.etapa, dataAula: b.dataAula || null, dataUltima: b.dataUltima || null, hist: b.hist || {} }; });
     const bonus = {};
     st.bonus.forEach((x) => { bonus[x.id] = !!x.feito; });
+    // o curso importado vai como texto: o Firestore não aceita listas dentro de listas, e assim ele é sempre
+    // substituído inteiro (mesclar dois cronogramas não faz sentido)
     return { cfg: st.cfg, blocos, bonus, registro: st.registro, adiados: st.adiados, excluidos: st.excluidos,
-        anki: st.anki || {}, bonusAdiado: st.bonusAdiado || {} };
+        anki: st.anki || {}, bonusAdiado: st.bonusAdiado || {}, escala: st.escala || {}, questoes: st.questoes || {},
+        curso: st.curso ? JSON.stringify(st.curso) : null };
 }
-// formato da nuvem -> estado do app (dados fixos vêm do código)
+const lerCurso = (v) => {
+    if (!v)
+        return null;
+    if (typeof v === "object")
+        return v;
+    try {
+        const c = JSON.parse(v);
+        return c && Array.isArray(c.crono) && c.crono.length ? c : null;
+    }
+    catch {
+        return null;
+    }
+};
+// formato da nuvem -> estado do app (o cronograma vem do curso gravado ou, sem ele, do código)
 function daNuvem(d) {
     const cfg = { ...DEFAULT_CFG, ...(d.cfg || {}) };
+    const curso = lerCurso(d.curso), px = prefixoDe(curso);
     const rb = d.blocos || {};
-    const blocos = CRONO.map(([semana, area, tema, tier], i) => {
-        const id = "b" + i, r = rb[id] || {};
+    const blocos = cronoDe(curso).map(([semana, area, tema, tier], i) => {
+        const id = px + "b" + i, r = rb[id] || {};
         return { id, semana, area, tema, tier, etapa: r.etapa ?? 0, dataAula: r.dataAula ?? null, dataUltima: r.dataUltima ?? null, hist: r.hist || {} };
     });
     const rx = d.bonus || {};
-    const bonus = seedBonus().map((x) => ({ ...x, feito: !!rx[x.id] }));
+    const bonus = seedBonus(bonusDe(curso), px).map((x) => ({ ...x, feito: !!rx[x.id] }));
     const registro = {};
     Object.entries(d.registro || {}).forEach(([k, r]) => {
-        registro[k] = { planejados: r.planejados || [], feitos: r.feitos || [], fechada: !!r.fechada, auto: r.auto || {}, manual: r.manual || {} };
+        registro[k] = { planejados: r.planejados || [], feitos: r.feitos || [], fechada: !!r.fechada, auto: r.auto || {}, manual: r.manual || {},
+            dia: r.dia || {} };
         BANDEIRAS.forEach((f) => { if (r[f] !== undefined)
             registro[k][f] = r[f]; });
         if (Array.isArray(r.manter))
             registro[k].manter = r.manter;
     });
     return { cfg, blocos, bonus, registro, adiados: d.adiados || {}, excluidos: d.excluidos || {},
-        anki: d.anki || {}, bonusAdiado: d.bonusAdiado || {} };
+        anki: d.anki || {}, bonusAdiado: d.bonusAdiado || {}, escala: d.escala || {}, questoes: d.questoes || {}, curso };
 }
 // comparação independente da ordem das chaves (a nuvem devolve os campos em outra ordem)
 const estavel = (v) => v && typeof v === "object"
@@ -499,7 +2344,9 @@ const estavel = (v) => v && typeof v === "object"
         : "{" + Object.keys(v).sort().filter((k) => v[k] !== undefined).map((k) => JSON.stringify(k) + ":" + estavel(v[k])).join(",") + "}")
     : JSON.stringify(v === undefined ? null : v);
 const igual = (a, b) => estavel(a) === estavel(b);
-const BANDEIRAS = ["bonusPerguntado", "revisar", "manterPerguntado"]; // marcas simples de cada semana do registro
+// marcas simples de cada semana do registro (meta0: pontos da meta quando a semana começou)
+const BANDEIRAS = ["bonusPerguntado", "revisar", "manterPerguntado", "meta0"];
+const MAPAS_REGISTRO = ["auto", "manual", "dia"]; // mapas id → valor dentro de cada semana (dia: data em que foi feito)
 // diferença entre dois estados em formato de nuvem -> patch para setDoc(merge)
 // devolve um patch, ou uma lista de patches quando um campo precisa de duas gravações (remover e acrescentar)
 function diferenca(ant, nov, F) {
@@ -516,8 +2363,12 @@ function diferenca(ant, nov, F) {
             put(nome, id, vb[id] === undefined ? F.deleteField() : vb[id]);
         });
     };
-    ["cfg", "adiados", "bonusAdiado"].forEach((m) => difMapa(m, true));
+    ["cfg", "adiados", "bonusAdiado", "escala", "questoes"].forEach((m) => difMapa(m, true));
     ["blocos", "bonus", "anki"].forEach((m) => difMapa(m, false));
+    if ((ant.curso || null) !== (nov.curso || null)) {
+        p.curso = nov.curso || null;
+        n++;
+    }
     Object.keys(nov.excluidos).forEach((k) => {
         const a = ant.excluidos[k] || [], b = nov.excluidos[k] || [];
         const add = b.filter((x) => !a.includes(x));
@@ -526,7 +2377,7 @@ function diferenca(ant, nov, F) {
     });
     Object.keys(nov.registro).forEach((k) => {
         const a = ant.registro[k], b = nov.registro[k], r = {};
-        const mapas = (x, y) => ["auto", "manual"].forEach((m) => {
+        const mapas = (x, y) => MAPAS_REGISTRO.forEach((m) => {
             const va = (x && x[m]) || {}, vb = y[m] || {}, sub = {};
             Object.keys({ ...va, ...vb }).forEach((id) => { if (!igual(va[id], vb[id]))
                 sub[id] = vb[id] === undefined ? F.deleteField() : vb[id]; });
@@ -569,7 +2420,8 @@ function diferenca(ant, nov, F) {
         return null;
     return depois.length ? [p, ...depois.map(([k, v]) => ({ registro: { [k]: { feitos: v } } }))] : p;
 }
-const VAZIO_NUVEM = { cfg: {}, blocos: {}, bonus: {}, registro: {}, adiados: {}, excluidos: {}, anki: {}, bonusAdiado: {} };
+const VAZIO_NUVEM = { cfg: {}, blocos: {}, bonus: {}, registro: {}, adiados: {}, excluidos: {}, anki: {}, bonusAdiado: {},
+    escala: {}, questoes: {}, curso: null };
 const Sync = {
     status: "local", user: null, erro: "", pendente: false,
     _ouvintes: new Set(), _fb: null, _db: null, _auth: null, _unsub: null, _ref: null,
@@ -1163,6 +3015,216 @@ const ehAndroid = () => /Android/i.test(navigator.userAgent || "");
 const ABRIR_ANKIDROID = "intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.ichi2.anki;end";
 const horaCurta = (ms) => new Date(ms).toLocaleString("pt-BR", { timeZone: FUSO, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 /* ============================================================
+   IMPORTADOR DE CRONOGRAMA — CSV (exportação do Notion) ou JSON
+   Colunas reconhecidas pelo nome: semana, área, aula (principal), aulas bônus, trilha.
+   Estrelas das bônus e trilha das aulas vêm do MEDCURSO 2026 quando o título é o mesmo
+   (ou quase); o que não tiver correspondência entra sem estrelas e com trilha "ND".
+   ============================================================ */
+const normal = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+// CSV com aspas, quebras de linha dentro de aspas e separador , ; ou tab (detectado na 1ª linha)
+function lerTabela(texto, sepForcado = null) {
+    const t = String(texto || "").replace(/^\uFEFF/, "");
+    const primeira = t.split(/\r?\n/)[0] || "";
+    const sep = sepForcado || [",", ";", "\t"].map((c) => [c, primeira.split(c).length]).sort((a, b) => b[1] - a[1])[0][0];
+    const linhas = [];
+    let campo = "", linha = [], aspas = false;
+    for (let i = 0; i < t.length; i++) {
+        const ch = t[i];
+        if (aspas) {
+            if (ch === '"') {
+                if (t[i + 1] === '"') {
+                    campo += '"';
+                    i++;
+                }
+                else
+                    aspas = false;
+            }
+            else
+                campo += ch;
+        }
+        else if (ch === '"' && campo === "")
+            aspas = true;
+        else if (ch === sep) {
+            linha.push(campo);
+            campo = "";
+        }
+        else if (ch === "\n" || ch === "\r") {
+            if (ch === "\r" && t[i + 1] === "\n")
+                i++;
+            linha.push(campo);
+            campo = "";
+            if (linha.some((c) => c.trim()))
+                linhas.push(linha);
+            linha = [];
+        }
+        else
+            campo += ch;
+    }
+    linha.push(campo);
+    if (linha.some((c) => c.trim()))
+        linhas.push(linha);
+    return linhas;
+}
+const areaDeTexto = (s) => {
+    const t = normal(s);
+    if (!t)
+        return null;
+    if (/gineco|obstet|\bgo\b|^go$/.test(t))
+        return "GO";
+    if (/pediat/.test(t))
+        return "PEDIATRIA";
+    if (/cirurg/.test(t))
+        return "CIRURGIA";
+    if (/prevent|coletiva|epidemio/.test(t))
+        return "PREVENTIVA";
+    if (/clinic/.test(t))
+        return "CLÍNICA";
+    return null;
+};
+// semelhança entre títulos: fração das palavras de cada um encontradas no outro (as duas precisam ser altas)
+function semelhanca(a, b) {
+    const A = [...new Set(tokens(a))], B = [...new Set(tokens(b))];
+    if (!A.length || !B.length)
+        return normal(a) === normal(b) ? 1 : 0;
+    const ra = A.filter((x) => B.some((y) => mesmo(x, y))).length / A.length;
+    const rb = B.filter((y) => A.some((x) => mesmo(x, y))).length / B.length;
+    // um título inteiro dentro do outro ("Abordagem laparoscópica" × "Hérnias: abordagem laparoscópica") também vale,
+    // desde que o menor tenha ao menos duas palavras (uma palavra só, como "Miscelânea", é vaga demais)
+    const contido = (ra === 1 || rb === 1) && Math.min(A.length, B.length) >= 2 ? 0.8 : 0;
+    return Math.max(Math.min(ra, rb), contido);
+}
+function melhorCorrespondencia(nome, lista, pegar) {
+    let melhor = null, nota = 0;
+    lista.forEach((x) => { const s = semelhanca(nome, pegar(x)); if (s > nota) {
+        nota = s;
+        melhor = x;
+    } });
+    return nota >= 0.75 ? melhor : null;
+}
+const BONUS_2026 = Object.values(BONUS_PADRAO).flat();
+// tira links do Notion, emojis e estrelas de destaque (ex.: "🌟 Triagem Neonatal 🌟")
+const limparTitulo = (s) => String(s || "").replace(/\s*\(https?:[^)]*\)/g, "")
+    .replace(/[\p{Extended_Pictographic}\u2605\u2606\uFE0F]/gu, "").replace(/\s+/g, " ").trim();
+const VAZIOS = new Set(["-", "–", "—", "nenhuma", "nenhum", "n/a", "na", "nao ha", "sem bonus"]);
+// bônus numa célula: uma por linha (ou separadas por ";"); vírgulas só separam se os pedaços forem bônus conhecidas
+function separarBonus(cel) {
+    const partes = String(cel || "").split(/\r?\n|;|\s\|\s/).map(limparTitulo).filter((p) => p && !VAZIOS.has(normal(p)));
+    return partes.flatMap((p) => {
+        if (!p.includes(","))
+            return [p];
+        const pedacos = p.split(/\s*,\s*/).filter(Boolean);
+        const conhecidos = pedacos.filter((x) => melhorCorrespondencia(x, BONUS_2026, (b) => b[0])).length;
+        return conhecidos >= Math.ceil(pedacos.length / 2) ? pedacos : [p];
+    });
+}
+// texto do arquivo -> { curso, resumo } ou { erro }
+function montarCurso(texto, { nome, inicio }) {
+    let aulas = [], bonusLista = [];
+    const bruto = String(texto || "").trim();
+    if (!bruto)
+        return { erro: "Arquivo vazio." };
+    if (bruto[0] === "{" || bruto[0] === "[") {
+        let j;
+        try {
+            j = JSON.parse(bruto);
+        }
+        catch {
+            return { erro: "JSON inválido." };
+        }
+        if (Array.isArray(j))
+            j = { aulas: j };
+        if (Array.isArray(j.crono))
+            aulas = j.crono.map(([semana, area, tema, tier]) => ({ semana, area, tema, tier }));
+        else
+            aulas = (j.aulas || []).map((a) => ({ semana: a.semana, area: a.area, tema: a.tema || a.aula || a.titulo, tier: a.trilha || a.tier }));
+        if (j.bonus && !Array.isArray(j.bonus))
+            Object.entries(j.bonus).forEach(([s, l]) => l.forEach(([n, u, f, e]) => bonusLista.push({ semana: s, nome: n, usp: u, uni: f, extra: e })));
+        else
+            (j.bonus || []).forEach((b) => bonusLista.push({ semana: b.semana, nome: b.nome, usp: b.usp, uni: b.unifesp ?? b.uni, extra: b.extra }));
+        if (!nome && j.nome)
+            nome = j.nome;
+        if (!inicio && j.inicio)
+            inicio = j.inicio;
+    }
+    else {
+        const linhas = lerTabela(bruto);
+        if (linhas.length < 2)
+            return { erro: "A tabela precisa de um cabeçalho e ao menos uma linha." };
+        const cab = linhas[0].map(normal);
+        const col = (...padroes) => cab.findIndex((c) => padroes.some((p) => p.test(c)));
+        const cSem = col(/^semana$/, /semana/), cArea = col(/^area$/, /grande area/, /area/, /especialidade/);
+        const cBon = col(/bonus/);
+        const cAula = col(/aula principal/, /^aula$/, /^aulas?$/, /^tema$/, /titulo/, /^nome$/, /^name$/, /aula(?!.*bonus)/);
+        const cTier = col(/trilha/, /^tier$/, /prioridade/, /questoes/);
+        if (cSem < 0 || cAula < 0)
+            return { erro: "Não encontrei as colunas de semana e de aula no cabeçalho." };
+        linhas.slice(1).forEach((l) => {
+            const n = (String(l[cSem] || "").match(/\d+/) || [])[0];
+            if (!n)
+                return;
+            const semana = String(Number(n)).padStart(2, "0");
+            const area = cArea >= 0 ? l[cArea] : "";
+            // uma aula por linha da tabela; linhas seguintes da célula são anotações (ex.: "Dever de casa: ...")
+            const tema = String(l[cAula] || "").split(/\r?\n/).map(limparTitulo).find((x) => x && !VAZIOS.has(normal(x)));
+            if (tema)
+                aulas.push({ semana, area, tema, tier: cTier >= 0 ? l[cTier] : "" });
+            if (cBon >= 0)
+                separarBonus(l[cBon]).forEach((b) => bonusLista.push({ semana, nome: b }));
+        });
+    }
+    aulas = aulas.filter((a) => a.tema && String(a.semana || "").match(/\d/))
+        .map((a) => ({ ...a, semana: String(Number(String(a.semana).match(/\d+/)[0])).padStart(2, "0") }));
+    if (!aulas.length)
+        return { erro: "Nenhuma aula reconhecida." };
+    const vistos = new Set();
+    aulas = aulas.filter((a) => { const k = a.semana + "|" + normal(a.tema); if (vistos.has(k))
+        return false; vistos.add(k); return true; })
+        .sort((a, b) => Number(a.semana) - Number(b.semana));
+    let semArea = 0, trilhaHerdada = 0, comEstrelas = 0;
+    const crono = aulas.map((a) => {
+        const igual = melhorCorrespondencia(a.tema, CRONO_PADRAO, (c) => TITULO_ORIGINAL[c[2]] ? c[2] + " " + TITULO_ORIGINAL[c[2]] : c[2]);
+        let area = areaDeTexto(a.area) || (igual ? igual[1] : null);
+        if (!area) {
+            area = "CLÍNICA";
+            semArea++;
+        }
+        // trilha: letra (A, B, C) ou a sequência de questões do MEDPlanner ("25-20-15-10-5" = A)
+        let tier = String(a.tier || "").trim().toUpperCase();
+        const seq = tier.replace(/\s/g, "");
+        const porSeq = Object.keys(TRILHAS).find((k) => k !== "ND" && TRILHAS[k].join("-") === seq);
+        if (porSeq)
+            tier = porSeq;
+        if (!TRILHAS[tier]) {
+            tier = igual ? igual[3] : "ND";
+            if (igual)
+                trilhaHerdada++;
+        }
+        return [a.semana, area, a.tema, tier];
+    });
+    const bonus = {};
+    const vistasB = new Set();
+    bonusLista.forEach((b) => {
+        const s = String(Number(String(b.semana).match(/\d+/)[0])).padStart(2, "0"), nomeB = limparTitulo(b.nome);
+        if (!nomeB || vistasB.has(s + "|" + normal(nomeB)))
+            return;
+        vistasB.add(s + "|" + normal(nomeB));
+        let usp = Number(b.usp), uni = Number(b.uni), extra = b.extra ? 1 : 0;
+        if (!(usp >= 0 && usp <= 3 && uni >= 0 && uni <= 3) || b.usp === undefined) {
+            const ref = melhorCorrespondencia(nomeB, BONUS_2026, (x) => x[0]);
+            usp = ref ? ref[1] : 0;
+            uni = ref ? ref[2] : 0;
+            extra = ref && ref[3] ? 1 : 0;
+        }
+        if (usp > 0 || uni > 0)
+            comEstrelas++;
+        (bonus[s] || (bonus[s] = [])).push(extra ? [nomeB, usp, uni, 1] : [nomeB, usp, uni]);
+    });
+    const nomeFinal = String(nome || "").trim() || "Curso importado";
+    const curso = { id: "c" + Date.now().toString(36), nome: nomeFinal, inicio: inicio || hojeISO(), crono, bonus };
+    const nBonus = Object.values(bonus).reduce((a, l) => a + l.length, 0);
+    return { curso, resumo: { semanas: ordemDe(crono).length, aulas: crono.length, bonus: nBonus, comEstrelas, semArea, trilhaHerdada } };
+}
+/* ============================================================
    ATUALIZAÇÃO — service worker + version.json
    ============================================================ */
 const Atualizador = {
@@ -1232,6 +3294,20 @@ function useHoje() {
     return h;
 }
 const paraRegistro = (i) => ({ id: i.id, tipo: i.tipo, tema: i.tema, rotulo: i.rotulo, peso: i.peso, semana: i.semana });
+// baixa um arquivo de texto (backup, CSV); em navegador que não permite, não faz nada
+function baixar(nome, texto) {
+    try {
+        const b = new Blob([texto], { type: "text/plain;charset=utf-8" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(b);
+        a.download = nome;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }
+    catch { }
+}
 /* ============================================================ */
 function App() {
     const [pronto, setPronto] = useState(false);
@@ -1243,14 +3319,20 @@ function App() {
     const [excluidos, setExcluidos] = useState({});
     const [anki, setAnki] = useState({});
     const [bonusAdiado, setBonusAdiado] = useState({});
+    const [escala, setEscala] = useState({}); // marcas da escala por dia e meses com escala lançada
+    const [questoes, setQuestoes] = useState({}); // registro de questões: id → { em, blocoId, tema, area, banca, feitas, acertos }
+    const [curso, setCurso] = useState(null); // curso importado (null = MEDCURSO 2026, do código)
     const [aba, setAba] = useState("semana");
     const hoje = useHoje();
     const segAtual = sabado(hoje);
     const sync = useSync();
     const temAtualizacao = useAtualizacao();
     const atual = useRef(null);
-    atual.current = { blocos, bonus, cfg, registro, adiados, excluidos, anki, bonusAdiado };
+    const ankiRef = useRef({}); // contagens por aula em uso (Anki ou flashcards do app), para os callbacks
+    atual.current = { blocos, bonus, cfg, registro, adiados, excluidos, anki, bonusAdiado, escala, questoes, curso };
     const aplicarEstado = useCallback((d) => {
+        ativarCurso(d.curso || null);
+        setCurso(d.curso || null);
         setCfg(d.cfg);
         setBlocos(d.blocos);
         setBonus(d.bonus);
@@ -1259,11 +3341,21 @@ function App() {
         setExcluidos(d.excluidos);
         setAnki(d.anki || {});
         setBonusAdiado(d.bonusAdiado || {});
+        setEscala(d.escala || {});
+        setQuestoes(d.questoes || {});
     }, []);
     useEffect(() => {
         (async () => {
             const d = await load(KEY, null);
             const c = { ...DEFAULT_CFG, ...(d?.cfg || {}) };
+            // data de prova nunca editada (ainda a provisória antiga): passa para a provisória da Unifesp
+            if (c.provisorio && c.dataProva === "2027-10-24") {
+                c.dataProva = DEFAULT_CFG.dataProva;
+                c.nomeProva = DEFAULT_CFG.nomeProva;
+            }
+            const cur = lerCurso(d?.curso);
+            ativarCurso(cur);
+            setCurso(cur);
             setCfg(c);
             setBlocos(d?.blocos?.length ? d.blocos : seed(c, hoje));
             setBonus(d?.bonus?.length ? d.bonus : seedBonus());
@@ -1272,6 +3364,8 @@ function App() {
             setExcluidos(d?.excluidos || {});
             setAnki(d?.anki || {});
             setBonusAdiado(d?.bonusAdiado || {});
+            setEscala(d?.escala || {});
+            setQuestoes(d?.questoes || {});
             setPronto(true);
         })();
         Atualizador.registrar();
@@ -1284,10 +3378,12 @@ function App() {
     useEffect(() => {
         if (!pronto)
             return;
-        const est = { blocos, bonus, cfg, registro, adiados, excluidos, anki, bonusAdiado };
+        const est = { blocos, bonus, cfg, registro, adiados, excluidos, anki, bonusAdiado, escala, questoes, curso };
         save(KEY, est);
         Sync.enviar(est);
-    }, [blocos, bonus, cfg, registro, adiados, excluidos, anki, bonusAdiado, pronto]);
+    }, [blocos, bonus, cfg, registro, adiados, excluidos, anki, bonusAdiado, escala, questoes, curso, pronto]);
+    // o cronograma ativo (variáveis do módulo) acompanha o curso do estado antes de qualquer cálculo do plano
+    const cursoAtivo = useMemo(() => ativarCurso(curso), [curso]);
     useEffect(() => {
         if (!pronto)
             return;
@@ -1311,8 +3407,58 @@ function App() {
             nBns: l.filter((p) => p.tipo === "bonus").length };
     }, [regAtual]);
     const manterSet = useMemo(() => new Set((regAtual && regAtual.manter) || []), [regAtual]);
-    const plano = useMemo(() => construir(blocos, bonus, cfg, hoje, adiados, fora, bonusAdiado, jaFeito, manterSet), [blocos, bonus, cfg, hoje, adiados, fora, bonusAdiado, jaFeito, manterSet]);
+    const plano = useMemo(() => construir(blocos, bonus, cfg, hoje, adiados, fora, bonusAdiado, jaFeito, manterSet, escala), [blocos, bonus, cfg, hoje, adiados, fora, bonusAdiado, jaFeito, manterSet, escala, cursoAtivo]);
     const sem0 = plano.semanas[0];
+    // Flashcards no app: abrem do armazenamento do aparelho; o agendamento acompanha retenção, prova, internato e escala
+    const vCartoes = useCartoes();
+    useEffect(() => { Cartoes.iniciar(); }, []);
+    useEffect(() => { Cartoes.definirContexto(cfg, escala); }, [cfg, escala]);
+    const cartoesAtivos = cfgCartoes(cfg).ativo && Cartoes.pronto;
+    // baralhos do app (para a associação aula → baralho); só muda quando a lista de baralhos muda
+    const assinaturaBaralhos = useMemo(() => (cartoesAtivos
+        ? [...new Set([...Cartoes.notas.values()].filter((n) => !n.apagada).map((n) => n.baralho))].sort().join("\n") : ""), [cartoesAtivos, vCartoes]);
+    const baralhosApp = useMemo(() => (assinaturaBaralhos ? assinaturaBaralhos.split("\n") : []), [assinaturaBaralhos]);
+    const mapaEfetivo = useMemo(() => {
+        const m = cfg.ankiMapa || {};
+        if (!cartoesAtivos || Object.values(m).some((l) => (l || []).length))
+            return m;
+        return associarAutomatico(blocos, baralhosApp);
+    }, [cfg.ankiMapa, cartoesAtivos, blocos, baralhosApp]);
+    // contagens por aula no mesmo formato da leitura do Anki (marcação automática das revisões do plano)
+    const ankiEfetivo = useMemo(() => (cartoesAtivos ? Cartoes.porAula(mapaEfetivo, segAtual) : anki), [cartoesAtivos, vCartoes, mapaEfetivo, segAtual, anki, hoje]);
+    ankiRef.current = ankiEfetivo;
+    // reserva do dia: cartões que não pertencem às revisões planejadas nesta semana (essas já contam como itens)
+    const reservaCartoes = useMemo(() => {
+        if (!cartoesAtivos)
+            return null;
+        const cobertos = new Set();
+        (regAtual ? regAtual.planejados : (sem0 ? sem0.itens : [])).forEach((p) => {
+            if (p.tipo === "revisao")
+                (mapaEfetivo[p.blocoId || String(p.id).split(":")[0]] || []).forEach((d) => cobertos.add(d));
+        });
+        return Cartoes.previsaoMinutos(hoje, 7, (c) => !cobertos.has(c.nota.baralho));
+    }, [cartoesAtivos, vCartoes, regAtual, sem0, mapaEfetivo, hoje]);
+    const dias = useMemo(() => planoDosDias(sem0, cfg, escala, hoje, regAtual, reservaCartoes), [sem0, cfg, escala, hoje, regAtual, reservaCartoes]);
+    const [estudo, setEstudo] = useState(null), [editando, setEditando] = useState(undefined);
+    // baralhos sugeridos no editor de cartões: as aulas de hoje e da semana (baralho associado à aula ou área::tema)
+    const sugestoesCartao = useMemo(() => {
+        const vistos = new Set(), out = [];
+        const add = (it) => {
+            if (!it || !it.blocoId || it.tipo === "bonus" || vistos.has(it.blocoId))
+                return;
+            vistos.add(it.blocoId);
+            const deck = (mapaEfetivo[it.blocoId] || [])[0] || `${NOME_AREA[it.area] || "Geral"}::${it.tema}`;
+            if (!out.some((x) => x.baralho === deck))
+                out.push({ rotulo: it.tema, baralho: deck });
+        };
+        const deHoje = (dias.find((d) => d.data === hoje) || {}).itens || [];
+        const itensSem = sem0 ? sem0.itens : [];
+        deHoje.forEach(add);
+        itensSem.filter((i) => i.tipo === "aula").forEach(add);
+        itensSem.forEach(add);
+        return out.slice(0, 6);
+    }, [dias, sem0, mapaEfetivo, hoje]);
+    const estudar = useCallback((filtro, titulo) => setEstudo({ filtro, titulo }), []);
     // O registro da semana acompanha o plano: entra o que passou a caber, sai o que não está mais na semana
     // (o que já foi feito fica). Só depois que a virada terminou de fechar semanas e avançar o extensivo.
     const disputa = useRef({ ids: "", em: 0, ate: 0, n: 0 });
@@ -1323,7 +3469,10 @@ function App() {
             return;
         const s = registro[segAtual];
         if (!s) {
-            setRegistro((r) => ({ ...r, [segAtual]: { planejados: sem0.itens.map(paraRegistro), feitos: [], fechada: false, auto: {}, manual: {} } }));
+            // meta0: a meta como estava no começo da semana, para comparar com a final se ela mudar (escala, manter...)
+            const planejados = sem0.itens.map(paraRegistro);
+            setRegistro((r) => ({ ...r, [segAtual]: { planejados, feitos: [], fechada: false, auto: {}, manual: {}, dia: {},
+                    meta0: planejados.reduce((a, p) => a + (p.peso || 0), 0) } }));
             return;
         }
         const feitos = new Set(s.feitos), noPlano = new Set(sem0.itens.map((i) => i.id));
@@ -1378,7 +3527,10 @@ function App() {
                 .filter((p) => String(p.id).startsWith(item.blocoId + ":")
                 && Number(String(p.id).split(":")[1]) < item.etapaItem && !s.feitos.includes(p.id))
                 .map((p) => p.id) : [];
-            return { ...r, [segAtual]: { ...s, auto, manual, feitos: [...s.feitos, ...antes, item.id] } };
+            // dia em que cada item foi feito: o plano de hoje desconta o que você já fez hoje
+            const dia = { ...(s.dia || {}) };
+            [...antes, item.id].forEach((id) => { dia[id] = hoje; });
+            return { ...r, [segAtual]: { ...s, auto, manual, dia, feitos: [...s.feitos, ...antes, item.id] } };
         });
         setAdiados((a) => { if (!a[item.id])
             return a; const n = { ...a }; delete n[item.id]; return n; });
@@ -1398,17 +3550,19 @@ function App() {
                 && !(et !== undefined && String(x).split(":")[0] === bid && Number(String(x).split(":")[1]) > Number(et)));
             const planejados = modo === "remover" ? s.planejados.filter((p) => p.id !== entrada.id) : s.planejados;
             const manter = modo === "remover" && s.manter ? s.manter.filter((x) => x !== entrada.id) : s.manter;
-            const auto = { ...(s.auto || {}) }, manual = { ...(s.manual || {}) };
+            const auto = { ...(s.auto || {}) }, manual = { ...(s.manual || {}) }, dia = { ...(s.dia || {}) };
             delete auto[entrada.id];
+            Object.keys(dia).forEach((x) => { if (!feitos.includes(x))
+                delete dia[x]; });
             if (entrada.tipo === "revisao") {
                 // desmarcação manual vale até haver revisão nova no Anki daquele baralho
-                const st = (atual.current.anki || {})[String(entrada.id).split(":")[0]];
+                const st = (ankiRef.current || {})[String(entrada.id).split(":")[0]];
                 if (origem === "manual")
                     manual[entrada.id] = { v: false, rev: st ? st.rev : 0 };
                 else
                     delete manual[entrada.id];
             }
-            return { ...r, [segAtual]: { ...s, feitos, planejados, auto, manual, ...(manter ? { manter } : {}) } };
+            return { ...r, [segAtual]: { ...s, feitos, planejados, auto, manual, dia, ...(manter ? { manter } : {}) } };
         });
         if (modo === "remover")
             setExcluidos((e) => ({ ...e, [segAtual]: [...(e[segAtual] || []), entrada.id] }));
@@ -1457,7 +3611,12 @@ function App() {
             });
         });
         const lista = [...todos], quando = addDays(k, 6) < hoje ? addDays(k, 6) : hoje;
-        setRegistro((r) => ({ ...r, [k]: { ...r[k], revisar: false, feitos: [...new Set([...r[k].feitos, ...lista])] } }));
+        setRegistro((r) => {
+            const dia = { ...(r[k].dia || {}) };
+            lista.forEach((id) => { if (!dia[id])
+                dia[id] = quando; });
+            return { ...r, [k]: { ...r[k], revisar: false, dia, feitos: [...new Set([...r[k].feitos, ...lista])] } };
+        });
         if (!lista.length)
             return;
         setAdiados((a) => {
@@ -1538,6 +3697,49 @@ function App() {
         setAdiados((a) => { const k = id + ":" + b.etapa; if (!a[k])
             return a; const n = { ...a }; delete n[k]; return n; });
     }, [hoje]);
+    // Escala do mês: marca um dia (pd, pn, fo, se ou "" para limpar). Marcar qualquer dia dá a escala daquele mês
+    // como lançada: a partir daí os dias sem marca valem como dias comuns, sem o desconto de plantões esperados.
+    const marcarDia = useCallback((data, marca) => setEscala((e) => {
+        const n = { ...e };
+        if (marca)
+            n[data] = marca;
+        else
+            delete n[data];
+        n[data.slice(0, 7)] = 1;
+        return n;
+    }), []);
+    const confirmarMes = useCallback((mes, v) => setEscala((e) => { const n = { ...e }; if (v)
+        n[mes] = 1;
+    else
+        delete n[mes]; return n; }), []);
+    // registro de questões (id por semana e item, para que registrar de novo corrija em vez de duplicar)
+    const registrarQuestoes = useCallback((id, rec) => setQuestoes((q) => {
+        const n = { ...q };
+        if (rec)
+            n[id] = { ...rec, em: rec.em || hojeISO() };
+        else
+            delete n[id];
+        return n;
+    }), []);
+    // Troca de curso: o progresso do cronograma anterior vai para um backup (baixado na hora) e o novo começa do
+    // zero na semana do início. Histórico semanal, escala, questões e ajustes continuam.
+    const trocarCurso = useCallback((novo) => {
+        const est = atual.current;
+        baixar("estudos-backup-antes-da-troca.json", JSON.stringify({ versao: 9, exportadoEm: hojeISO(), ...est }, null, 2));
+        ativarCurso(novo);
+        // curso já começado: a semana atual é a que corresponde a hoje (as anteriores entram como vistas, como no
+        // "Recalcular estado das semanas"; o Mapa corrige o que não foi visto)
+        const base = sabado(novo.inicio), seg = sabado(hojeISO()), passos = Math.max(0, Math.floor(diffDays(base, seg) / 7));
+        const c = { ...est.cfg, semanaAtual: semanaDepoisDe(ORDEM_SEMANAS[0] || 1, passos), semanaBaseSeg: passos ? seg : base,
+            ankiMapa: {}, ankiLeitor: null, somenteAulas: [], pendentesForcados: [] };
+        setCurso(novo);
+        setCfg(c);
+        setBlocos(seed(c, hojeISO()));
+        setBonus(seedBonus());
+        setAdiados({});
+        setBonusAdiado({});
+        setAnki({});
+    }, []);
     // A semana do extensivo avança junto com o calendário, sem precisar editar nada.
     useEffect(() => {
         if (!pronto || !cfg.semanaBaseSeg)
@@ -1589,6 +3791,11 @@ function App() {
         }
         const tarefa = (async () => {
             const loc = ankiLocal(), fonte = opc.arquivo ? "arquivo" : fonteAnki(loc), cfg0 = atual.current.cfg;
+            if (cfgCartoes(cfg0).ativo) {
+                if (explicito)
+                    setAnkiMsg("Os flashcards do app estão ativos: a leitura do Anki está desligada. Para trazer cartões do Anki, use Cartões › Importar do Anki.");
+                return false;
+            }
             if (!loc.ativo && !opc.arquivo)
                 return false;
             if (fonte === "arquivo" && !opc.arquivo)
@@ -1721,7 +3928,7 @@ function App() {
         sem0.itens.forEach((it) => {
             if (it.tipo !== "revisao" || feitosSem.has(it.id))
                 return;
-            const st = anki[it.blocoId], chave = it.id + ":m:" + (st && st.em), m = manual[it.id];
+            const st = ankiEfetivo[it.blocoId], chave = it.id + ":m:" + (st && st.em), m = manual[it.id];
             if (!st || ankiVisto.current.has(chave))
                 return;
             if (m && m.v === false && !(st.rev > (m.rev || 0)))
@@ -1734,7 +3941,7 @@ function App() {
         s.planejados.forEach((p) => {
             if (p.tipo !== "revisao" || !feitosSem.has(p.id) || !auto[p.id] || (manual[p.id] && manual[p.id].v === true))
                 return;
-            const st = anki[String(p.id).split(":")[0]], chave = p.id + ":d:" + (st && st.em);
+            const st = ankiEfetivo[String(p.id).split(":")[0]], chave = p.id + ":d:" + (st && st.em);
             if (!st || ankiVisto.current.has(chave))
                 return;
             if (st.em > auto[p.id] && st.pend > 0) {
@@ -1742,10 +3949,10 @@ function App() {
                 desfazer(p, "pendencia", "auto");
             }
         });
-    }, [pronto, anki, sem0, registro, segAtual, cfg.ankiAuto, concluir, desfazer]);
+    }, [pronto, ankiEfetivo, sem0, registro, segAtual, cfg.ankiAuto, concluir, desfazer]);
     if (!pronto)
         return React.createElement("div", { style: { padding: 24, fontFamily: SANS, color: C.ink2 } }, "Carregando\u2026");
-    const abas = [["semana", "Semana"], ["plano", "Plano"], ["bonus", "Bônus"], ["mapa", "Mapa"], ["dados", "Dados"]];
+    const abas = [["semana", "Semana"], ["plano", "Plano"], ["cartoes", "Cartões"], ["bonus", "Bônus"], ["mapa", "Mapa"], ["dados", "Dados"]];
     return (React.createElement("div", { style: { fontFamily: SANS, background: C.base, color: C.ink, minHeight: "100vh" } },
         temAtualizacao && (React.createElement("div", { style: { background: C.acentoSuave, borderBottom: `1px solid ${C.acento}`, padding: "10px 14px",
                 display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 } },
@@ -1758,13 +3965,18 @@ function App() {
                 else
                     setViradaDepois(true); } })
             : !viradaDepois && passoVirada && (React.createElement(PainelVirada, { k: pendentesDaVirada.k, itens: pendentesDaVirada.itens, fechar: fecharVirada, depois: () => setViradaDepois(true) })),
-        React.createElement(Cabecalho, { plano: plano, cfg: cfg, blocos: blocos, hoje: hoje, registro: registro, segAtual: segAtual, sync: sync }),
-        React.createElement("div", { style: { padding: "0 14px 96px" } },
-            aba === "semana" && React.createElement(Semana, { plano: plano, cfg: cfg, registro: registro, segAtual: segAtual, concluir: concluir, desfazer: desfazer, anki: anki, trocarBonus: trocarBonus, manterBonus: marcarPerguntado, bonusAdiado: bonusAdiado, abrirManter: regAtual ? () => setManterAberto(true) : null, leitorAnki: locAnki.ativo ? { fonte: fonteAnki(locAnki), msg: ankiMsg, ler: lerAnki, dono: (outroLeitor(cfg) || {}).nome } : null }),
-            aba === "plano" && React.createElement(PlanoSemanal, { plano: plano, segAtual: segAtual, cfg: cfg }),
+        React.createElement(Cabecalho, { plano: plano, cfg: cfg, blocos: blocos, hoje: hoje, registro: registro, segAtual: segAtual, sync: sync, curso: curso }),
+        React.createElement("div", { style: { padding: "0 14px 132px" } },
+            aba === "semana" && React.createElement(Semana, { plano: plano, cfg: cfg, registro: registro, segAtual: segAtual, concluir: concluir, desfazer: desfazer, anki: ankiEfetivo, trocarBonus: trocarBonus, manterBonus: marcarPerguntado, bonusAdiado: bonusAdiado, abrirManter: regAtual ? () => setManterAberto(true) : null, dias: dias, hoje: hoje, questoes: questoes, registrarQuestoes: registrarQuestoes, irParaEscala: () => setAba("plano"), flash: cartoesAtivos ? { estudar: () => estudar(null, "Todos os baralhos") } : null, leitorAnki: !cartoesAtivos && locAnki.ativo ? { fonte: fonteAnki(locAnki), msg: ankiMsg, ler: lerAnki, dono: (outroLeitor(cfg) || {}).nome } : null }),
+            aba === "plano" && React.createElement(PlanoSemanal, { plano: plano, segAtual: segAtual, cfg: cfg, escala: escala, hoje: hoje, marcarDia: marcarDia, confirmarMes: confirmarMes, irParaDados: () => setAba("dados") }),
+            aba === "cartoes" && React.createElement(PainelCartoes, { cfg: cfg, setCfg: setCfg, estudar: estudar, editar: (n) => setEditando(n) }),
             aba === "bonus" && React.createElement(Bonus, { bonus: bonus, cfg: cfg, setCfg: setCfg, toggle: (id) => setBonus((bs) => bs.map((x) => x.id === id ? { ...x, feito: !x.feito } : x)) }),
-            aba === "mapa" && React.createElement(Mapa, { blocos: blocos, recuar: recuar, avancar: avancar, cfg: cfg, adiados: adiados }),
-            aba === "dados" && React.createElement(Dados, { estado: atual.current, aplicarEstado: aplicarEstado, setCfg: setCfg, setBlocos: setBlocos, setAdiados: setAdiados, plano: plano, hoje: hoje, sync: sync, lerAnki: lerAnki, ankiMsg: ankiMsg, locAnki: locAnki, setLocAnki: setLocAnki })),
+            aba === "mapa" && React.createElement(Mapa, { blocos: blocos, recuar: recuar, avancar: avancar, cfg: cfg, adiados: adiados, questoes: questoes, registrarQuestoes: registrarQuestoes }),
+            aba === "dados" && React.createElement(Dados, { estado: atual.current, aplicarEstado: aplicarEstado, setCfg: setCfg, setBlocos: setBlocos, setAdiados: setAdiados, plano: plano, hoje: hoje, sync: sync, lerAnki: lerAnki, ankiMsg: ankiMsg, locAnki: cartoesAtivos ? { ...locAnki, baralhos: baralhosApp } : locAnki, setLocAnki: setLocAnki, trocarCurso: trocarCurso })),
+        estudo && React.createElement(TelaEstudo, { filtro: estudo.filtro, titulo: estudo.titulo, fechar: () => setEstudo(null), editar: (n) => setEditando(n) }),
+        editando !== undefined && React.createElement(EditorNota, { key: editando ? editando.id : "nova", nota: editando, fechar: () => setEditando(undefined), sugestoes: sugestoesCartao }),
+        !estudo && editando === undefined && aba !== "dados" && React.createElement("button", { "aria-label": "Novo flashcard", onClick: () => setEditando(null), style: { position: "fixed", right: 16, bottom: 68, zIndex: 25, width: 54, height: 54, borderRadius: 27, border: "none", cursor: "pointer",
+                background: C.acento, color: C.noite, fontSize: 30, lineHeight: 1, fontFamily: SANS, boxShadow: "0 4px 14px rgba(0,0,0,0.45)" } }, "+"),
         React.createElement("nav", { style: { position: "fixed", bottom: 0, left: 0, right: 0, display: "flex", background: C.surface, borderTop: `1px solid ${C.line}`, zIndex: 20 } }, abas.map(([k, l]) => (React.createElement("button", { key: k, onClick: () => setAba(k), style: {
                 flex: 1, padding: "12px 2px 16px", border: "none", background: "none", fontFamily: SANS, fontSize: 11.5,
                 cursor: "pointer", color: aba === k ? C.acento : C.ink2, fontWeight: aba === k ? 650 : 450,
@@ -1793,19 +4005,18 @@ const ROTULO_SYNC = {
     enviando: ["enviando alterações…", C.amber], offline: ["offline · salvo no aparelho", C.amber],
     indisponivel: ["neste aparelho · Firebase indisponível", C.amber], erro: ["erro de sincronização", C.red],
 };
-function Cabecalho({ plano, cfg, blocos, hoje, registro, segAtual, sync }) {
+function Cabecalho({ plano, cfg, blocos, hoje, registro, segAtual, sync, curso }) {
     const s = registro[segAtual] || { planejados: [], feitos: [] };
     const total = s.planejados.reduce((a, p) => a + (p.peso || 0), 0);
     const feitos = s.planejados.filter((p) => s.feitos.includes(p.id)).reduce((a, p) => a + (p.peso || 0), 0);
     const pct = total ? feitos / total : 0;
-    const prox = proximaSemanaNum(blocos, cfg.semanaAtual);
+    const naoComecou = !!cfg.semanaBaseSeg && cfg.semanaBaseSeg > segAtual;
+    const prox = naoComecou ? null : proximaSemanaNum(blocos, cfg.semanaAtual);
     const linha = (t) => t.join(" · ");
     return (React.createElement("header", { style: { background: C.noite, padding: "18px 16px 16px", textAlign: "center" } },
         React.createElement("h1", { style: { fontFamily: SERIF, fontSize: 25, fontWeight: 500, margin: 0, lineHeight: 1.15,
                 letterSpacing: "-0.01em", color: C.ink } }, "Planejamento de Estudos"),
-        React.createElement("div", { style: { fontSize: 15, marginTop: 10, color: C.acento, fontWeight: 600, letterSpacing: "0.02em" } },
-            "Semana ",
-            cfg.semanaAtual),
+        React.createElement("div", { style: { fontSize: 15, marginTop: 10, color: C.acento, fontWeight: 600, letterSpacing: "0.02em" } }, naoComecou ? `${nomeDoCurso(curso)} começa na semana de ${fmt(cfg.semanaBaseSeg)}` : `Semana ${cfg.semanaAtual}`),
         React.createElement("div", { style: { fontSize: 11.5, color: C.ink2, marginTop: 3 } }, rotuloSemana(segAtual)),
         sync && (() => {
             const [t, cor] = ROTULO_SYNC[sync.status] || ROTULO_SYNC.local;
@@ -1816,6 +4027,9 @@ function Cabecalho({ plano, cfg, blocos, hoje, registro, segAtual, sync }) {
         React.createElement("div", { style: { marginTop: 14 } },
             React.createElement(Anel, { pct: pct, rotulo: `${feitos}/${total}` })),
         React.createElement("div", { style: { marginTop: 14, borderTop: `1px solid ${C.line}`, paddingTop: 12 } },
+            naoComecou && React.createElement("div", { style: { fontSize: 10, color: C.ink2, letterSpacing: "0.06em", textTransform: "uppercase", marginBottom: 3 } },
+                "Semana ",
+                cfg.semanaAtual),
             React.createElement("div", { style: { fontSize: 13.5, lineHeight: 1.4 } }, linha(temasDaSemana(blocos, cfg.semanaAtual))),
             prox && (React.createElement("div", { style: { fontSize: 12, color: C.ink2, marginTop: 7, lineHeight: 1.4 } },
                 React.createElement("span", { style: { letterSpacing: "0.06em", textTransform: "uppercase", fontSize: 10 } },
@@ -1966,11 +4180,74 @@ function TrocaBonus({ itens, aberto, setAberto, trocar, manter, perguntado }) {
                 sel.size === itens.length ? "todas" : `(${sel.size})`),
             React.createElement("button", { style: { ...BTN, borderColor: C.line, color: C.ink2 }, onClick: () => { manter(); setAberto(false); } }, "Cancelar"))));
 }
-function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, anki, trocarBonus, manterBonus, bonusAdiado, abrirManter, leitorAnki }) {
+const DIA_SEM = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+const nomeDia = (d) => DIA_SEM[parse(d).getDay()];
+const fmtMin = (m) => (m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${String(m % 60).padStart(2, "0")}` : ""}` : `${m} min`);
+// cartão do dia: o que cabe hoje, a partir dos minutos do dia (escala e perfil do bloco do internato)
+function CartaoHoje({ dia, concluir, cfg, anki, irParaEscala, flash = null }) {
+    const planejado = dia.itens.reduce((a, i) => a + i.minutos, 0);
+    const excede = dia.itens.some((i) => i.excede);
+    return (React.createElement("div", { style: { background: C.surface, borderRadius: 12, padding: "12px 12px 6px", marginTop: 14, border: `1px solid ${C.line}` } },
+        React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 } },
+            React.createElement("span", { style: { fontFamily: SERIF, fontSize: 16 } },
+                "Hoje \u00B7 ",
+                nomeDia(dia.data),
+                ", ",
+                fmtCurto(dia.data)),
+            React.createElement("button", { onClick: irParaEscala, style: { border: "none", background: "none", padding: 0, cursor: "pointer",
+                    color: C.acento, fontSize: 12, fontFamily: SANS } }, "escala")),
+        React.createElement("div", { style: { fontSize: 12, color: C.ink2, marginTop: 4, lineHeight: 1.45 } },
+            TIPO_DIA[dia.tipo] || "Dia comum",
+            dia.bloco ? ` · ${dia.bloco.nome}` : "",
+            dia.provisorio && React.createElement("span", { style: { color: C.amber } }, " \u00B7 estimativa at\u00E9 a escala do m\u00EAs"),
+            React.createElement("br", null),
+            fmtMin(dia.cap),
+            " dispon\u00EDveis",
+            dia.feitoHoje > 0 ? ` · ${fmtMin(dia.feitoHoje)} já feitos` : "",
+            planejado > 0 ? ` · ${fmtMin(planejado)} planejados` : ""),
+        flash && React.createElement(LinhaFlashHoje, { dia: dia, estudar: flash.estudar }),
+        excede && React.createElement("div", { style: { fontSize: 12, color: C.amber, marginTop: 6, lineHeight: 1.45 } }, "O que falta da meta n\u00E3o cabe nos dias que restam; o excedente ficou no dia com mais tempo."),
+        React.createElement("div", { style: { marginTop: 10 } },
+            dia.cap === 0 && !dia.itens.length && React.createElement("div", { style: nota(0) }, "Dia sem tempo de estudo."),
+            dia.cap > 0 && !dia.itens.length && React.createElement("div", { style: { ...nota(0), marginBottom: 8 } }, "Nada mais para hoje. O que falta da meta est\u00E1 nos pr\u00F3ximos dias."),
+            dia.itens.map((it) => React.createElement(Item, { key: it.id, item: it, concluir: concluir, cfg: cfg, anki: anki })))));
+}
+// registro de acertos de um bloco de questões
+const BANCAS = ["", "Unifesp", "USP-SP", "Outra", "Mista"];
+function FormQuestoes({ inicial, salvar, cancelar }) {
+    const [feitas, setFeitas] = useState(String(inicial.feitas ?? ""));
+    const [acertos, setAcertos] = useState(String(inicial.acertos ?? ""));
+    const [banca, setBanca] = useState(inicial.banca || "");
+    const nF = Number(feitas), nA = Number(acertos);
+    const valido = feitas !== "" && acertos !== "" && Number.isInteger(nF) && Number.isInteger(nA) && nF > 0 && nA >= 0 && nA <= nF;
+    const campo = { ...CAMPO, padding: "7px 8px", fontSize: 14 };
+    return (React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr 1.3fr", gap: 6, margin: "8px 0 10px" } },
+        React.createElement("label", { style: { fontSize: 11, color: C.ink2 } },
+            "Feitas",
+            React.createElement("input", { "aria-label": "Quest\u00F5es feitas", inputMode: "numeric", style: campo, value: feitas, onChange: (e) => setFeitas(e.target.value.replace(/\D/g, "")) })),
+        React.createElement("label", { style: { fontSize: 11, color: C.ink2 } },
+            "Acertos",
+            React.createElement("input", { "aria-label": "Acertos", inputMode: "numeric", style: campo, value: acertos, onChange: (e) => setAcertos(e.target.value.replace(/\D/g, "")) })),
+        React.createElement("label", { style: { fontSize: 11, color: C.ink2 } },
+            "Banca",
+            React.createElement("select", { "aria-label": "Banca", style: campo, value: banca, onChange: (e) => setBanca(e.target.value) }, BANCAS.map((b) => React.createElement("option", { key: b, value: b }, b || "não informar")))),
+        React.createElement("div", { style: { gridColumn: "1 / -1", display: "flex", gap: 7, alignItems: "center" } },
+            React.createElement("button", { disabled: !valido, style: { ...BOTAO, padding: "7px 12px", fontSize: 12.5, opacity: valido ? 1 : 0.5 }, onClick: () => salvar({ feitas: nF, acertos: nA, banca }) }, "Salvar"),
+            React.createElement("button", { style: { ...BOTAO2, padding: "7px 12px", fontSize: 12.5 }, onClick: cancelar }, "Cancelar"),
+            feitas !== "" && acertos !== "" && !valido && React.createElement("span", { style: { fontSize: 11.5, color: C.red } }, "Acertos n\u00E3o podem passar das feitas."))));
+}
+const pctAcerto = (r) => (r && r.feitas ? Math.round((100 * r.acertos) / r.feitas) : 0);
+function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, anki, trocarBonus, manterBonus, bonusAdiado, abrirManter, leitorAnki, dias = [], hoje, questoes = {}, registrarQuestoes, irParaEscala, flash = null }) {
     const [trocaAberta, setTrocaAberta] = useState(false);
     const s = registro[segAtual] || { planejados: [], feitos: [] };
     const feitos = new Set(s.feitos);
-    const itens = (plano.semanas[0]?.itens || []).filter((i) => !feitos.has(i.id));
+    const todosItens = (plano.semanas[0]?.itens || []).filter((i) => !feitos.has(i.id));
+    // o que está no cartão de hoje sai das listas abaixo; o resto mostra o dia sugerido
+    const deHoje = dias.length && dias[0].data === hoje ? dias[0] : null;
+    const idsHoje = new Set(deHoje ? deHoje.itens.map((i) => i.id) : []);
+    const sugerido = new Map();
+    dias.forEach((d) => d.itens.forEach((i) => sugerido.set(i.id, d.data)));
+    const itens = todosItens.filter((i) => !idsHoje.has(i.id)).map((i) => ({ ...i, sugerido: sugerido.get(i.id) }));
     const g = (f) => itens.filter(f);
     const grupos = [
         ["Metas redistribuídas", g((i) => i.adiado > 0), C.amber],
@@ -1982,9 +4259,11 @@ function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, anki, troc
     ];
     const sem = plano.semanas[0];
     const feitoPts = s.planejados.filter((p) => feitos.has(p.id)).reduce((a, p) => a + (p.peso || 0), 0);
+    const metaPts = s.planejados.reduce((a, p) => a + (p.peso || 0), 0);
     return (React.createElement("div", null,
         React.createElement(Grafico, { registro: registro, segAtual: segAtual, plano: plano }),
-        React.createElement(TrocaBonus, { itens: itens.filter((i) => i.tipo === "bonus"), aberto: trocaAberta, setAberto: setTrocaAberta, trocar: trocarBonus, manter: manterBonus, perguntado: !!s.bonusPerguntado }),
+        deHoje && React.createElement(CartaoHoje, { dia: deHoje, concluir: concluir, cfg: cfg, anki: anki, irParaEscala: irParaEscala, flash: flash }),
+        React.createElement(TrocaBonus, { itens: todosItens.filter((i) => i.tipo === "bonus"), aberto: trocaAberta, setAberto: setTrocaAberta, trocar: trocarBonus, manter: manterBonus, perguntado: !!s.bonusPerguntado }),
         sem && sem.pontos > sem.cap && (React.createElement("div", { style: { marginTop: 14 } },
             React.createElement(Aviso, null, sem.itens.some((i) => i.fixado)
                 ? React.createElement(React.Fragment, null,
@@ -1999,14 +4278,27 @@ function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, anki, troc
                     " pontos, acima da capacidade de ",
                     sem.cap,
                     ". Elas t\u00EAm prioridade e ficam na semana; o resto foi adiado. Se isso se repetir, aumente a capacidade em Dados.")))),
-        React.createElement(SecaoTitulo, { texto: `Checklist da semana · ${feitoPts} de ${sem ? sem.pontos : 0} pontos${sem && sem.fator < 1 ? ` · carga reduzida ${Math.round((1 - sem.fator) * 100)}%` : ""}` }),
+        React.createElement(SecaoTitulo, { texto: `Meta da semana · ${feitoPts} de ${metaPts} pontos${sem && sem.fator < 1 ? ` · carga reduzida ${Math.round((1 - sem.fator) * 100)}%` : ""}` }),
+        s.meta0 !== undefined && s.meta0 !== metaPts && (React.createElement("div", { style: { ...nota(-4), marginBottom: 8 } },
+            "Meta no in\u00EDcio da semana: ",
+            s.meta0,
+            " pontos; ajustada para ",
+            metaPts,
+            sem && sem.provisoria ? " (escala do mês ainda estimada)" : "",
+            ".")),
+        sem && sem.minutos > 0 && cfg.internato && (React.createElement("div", { style: { ...nota(-4), marginBottom: 8 } },
+            fmtMin(sem.minutos),
+            " de estudo previstos nesta semana",
+            sem.provisoria ? ", parte estimada até a escala do mês" : "",
+            ".")),
+        deHoje && itens.length > 0 && React.createElement("div", { style: { ...nota(-2), marginBottom: 4 } }, "Restante da meta, com o dia sugerido para cada item:"),
         abrirManter && React.createElement("button", { onClick: abrirManter, style: { border: "none", background: "none", padding: 0, margin: "-3px 0 6px",
                 cursor: "pointer", color: C.acento, fontSize: 12.5, fontFamily: SANS } }, (() => {
             const n = (sem ? sem.itens : []).filter((i) => i.fixado).length;
             return n ? `${n} ${n > 1 ? "assuntos mantidos" : "assunto mantido"} nesta semana · alterar` : "Manter assuntos específicos nesta semana";
         })()),
         leitorAnki && React.createElement(BarraAnki, { ...leitorAnki }),
-        itens.length === 0 && React.createElement(Vazio, { texto: "Semana zerada. Os objetivos da pr\u00F3xima aparecem no s\u00E1bado." }),
+        todosItens.length === 0 && React.createElement(Vazio, { texto: "Semana zerada. Os objetivos da pr\u00F3xima aparecem no s\u00E1bado." }),
         grupos.map(([t, l, cor]) => l.length > 0 && (React.createElement("div", { key: t, style: { marginBottom: 14 } },
             React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "baseline", margin: "10px 0 7px" } },
                 React.createElement("span", { style: { fontSize: 11.5, color: cor, textTransform: "uppercase", letterSpacing: "0.04em" } }, t),
@@ -2021,13 +4313,17 @@ function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, anki, troc
             l.map((it) => React.createElement(Item, { key: it.id, item: it, concluir: concluir, cfg: cfg, anki: anki }))))),
         s.feitos.length > 0 && (React.createElement(React.Fragment, null,
             React.createElement(SecaoTitulo, { texto: `Concluídos nesta semana · ${s.feitos.length}` }),
-            React.createElement("div", { style: { background: C.surface, padding: "8px 12px" } }, s.planejados.filter((p) => feitos.has(p.id)).map((p) => (React.createElement(Concluido, { key: p.id, p: p, desfazer: desfazer, peloAnki: !!(s.auto || {})[p.id] }))))))));
+            React.createElement("div", { style: { background: C.surface, padding: "8px 12px" } }, s.planejados.filter((p) => feitos.has(p.id)).map((p) => (React.createElement(Concluido, { key: p.id, p: p, desfazer: desfazer, peloAnki: !!(s.auto || {})[p.id], idQ: "q_" + segAtual + "_" + p.id, questoes: questoes, registrarQuestoes: registrarQuestoes }))))))));
 }
-function Concluido({ p, desfazer, peloAnki }) {
+function Concluido({ p, desfazer, peloAnki, idQ, questoes = {}, registrarQuestoes }) {
     const [aberto, setAberto] = useState(false);
+    const [form, setForm] = useState(false);
     const opc = { flex: 1, padding: "7px 8px", fontSize: 12, cursor: "pointer", fontFamily: SANS,
         background: "transparent", border: `1px solid ${C.line}`, color: C.ink2, lineHeight: 1.3 };
-    return (React.createElement("div", { style: { padding: "5px 0", borderBottom: aberto ? `1px solid ${C.line}` : "none" } },
+    // acertos: nas questões pós-aula e nas revisões (que trazem questões de apoio)
+    const comQuestoes = registrarQuestoes && (p.tipo === "questoes" || p.tipo === "revisao");
+    const reg = comQuestoes ? questoes[idQ] : null;
+    return (React.createElement("div", { style: { padding: "5px 0", borderBottom: aberto || form ? `1px solid ${C.line}` : "none" } },
         React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10 } },
             React.createElement("button", { onClick: () => setAberto(!aberto), "aria-label": "Op\u00E7\u00F5es", title: "Desfazer marca\u00E7\u00E3o", style: { width: 21, height: 21, flexShrink: 0, cursor: "pointer",
                     border: `1px solid ${aberto ? C.acento : C.line}`, background: "transparent", borderRadius: 4,
@@ -2039,7 +4335,17 @@ function Concluido({ p, desfazer, peloAnki }) {
                     "\u00B7 ",
                     p.peso,
                     " pts")),
-            peloAnki && React.createElement("span", { style: { fontSize: 10.5, color: C.card, whiteSpace: "nowrap" } }, "pelo Anki")),
+            peloAnki && React.createElement("span", { style: { fontSize: 10.5, color: C.card, whiteSpace: "nowrap" } }, "pelo Anki"),
+            comQuestoes && !form && (React.createElement("button", { onClick: () => setForm(true), style: { border: "none", background: "none", padding: 0, cursor: "pointer",
+                    fontSize: 11.5, fontFamily: SANS, whiteSpace: "nowrap", color: reg ? C.ok : C.card } }, reg ? `${reg.acertos}/${reg.feitas} · ${pctAcerto(reg)}%` : "acertos"))),
+        form && React.createElement("div", { style: { marginLeft: 31 } },
+            React.createElement(FormQuestoes, { inicial: reg || { feitas: "", acertos: "" }, salvar: (v) => {
+                    registrarQuestoes(idQ, { ...v, blocoId: String(p.id).split(":")[0], tema: p.tema, etapa: p.rotulo,
+                        em: (reg && reg.em) || hojeISO() });
+                    setForm(false);
+                }, cancelar: () => setForm(false) }),
+            reg && React.createElement("button", { style: { border: "none", background: "none", padding: 0, margin: "-4px 0 8px", cursor: "pointer",
+                    fontSize: 11.5, color: C.red, fontFamily: SANS }, onClick: () => { registrarQuestoes(idQ, null); setForm(false); } }, "apagar registro")),
         aberto && (React.createElement("div", { style: { display: "flex", gap: 7, margin: "8px 0 10px 31px" } },
             React.createElement("button", { style: opc, onClick: () => { desfazer(p, "pendencia"); setAberto(false); } },
                 "Voltar \u00E0s pend\u00EAncias",
@@ -2052,20 +4358,21 @@ function Concluido({ p, desfazer, peloAnki }) {
 }
 function LinhaAnki({ item, cfg, anki }) {
     const decks = (cfg.ankiMapa || {})[item.blocoId] || [];
-    if (!decks.length)
-        return null;
     const st = anki[item.blocoId];
+    if (!decks.length && !(st && st.app))
+        return null;
     if (!st)
-        return React.createElement("div", { style: { fontSize: 11.5, color: C.ink2, marginTop: 4 } }, "Anki: ainda sem leitura deste baralho");
+        return React.createElement("div", { style: { fontSize: 11.5, color: C.ink2, marginTop: 4 } }, cfgCartoes(cfg).ativo ? "Flashcards: nenhum cartão nos baralhos desta aula" : "Anki: ainda sem leitura deste baralho");
     const zerado = st.pend === 0;
     return (React.createElement("div", { style: { fontSize: 11.5, marginTop: 4, color: zerado ? C.ok : C.card } },
-        "Anki: ",
+        st.app ? "Flashcards" : "Anki",
+        ": ",
         zerado ? "nenhum cartão pendente" : `${st.pend} cartões pendentes`,
         st.rev > 0 && React.createElement("span", { style: { color: C.ink2 } },
             " \u00B7 ",
             st.rev,
             " revisados na semana"),
-        React.createElement("span", { style: { color: C.ink2 } },
+        !st.app && React.createElement("span", { style: { color: C.ink2 } },
             " \u00B7 lido ",
             horaCurta(st.em))));
 }
@@ -2094,6 +4401,11 @@ function Item({ item, concluir, cfg, anki }) {
             React.createElement("div", { style: { fontSize: 11.5, color: C.ink2, marginTop: 3 } },
                 item.peso,
                 " pts",
+                cfg && ` · ${fmtMin(item.minutos ?? minutosItem(item, cfg))}`,
+                item.sugerido && React.createElement("span", { style: { color: C.acento } },
+                    " \u00B7 ",
+                    nomeDia(item.sugerido)),
+                item.excede && React.createElement("span", { style: { color: C.amber } }, " \u00B7 al\u00E9m do tempo do dia"),
                 item.questoes > 0 && item.tipo !== "revisao" && ` · ${item.questoes} questões`,
                 item.tipo === "revisao" && item.questoes > 0 && ` · ${item.questoes} questões de apoio`,
                 item.adiado > 0 && React.createElement("span", { style: { color: item.adiado >= 3 ? C.red : C.amber } },
@@ -2151,8 +4463,85 @@ const Leg = ({ cor, t, contorno }) => (React.createElement("span", { style: { di
             background: contorno ? "transparent" : cor, border: contorno ? `1px solid ${C.contorno}` : "none", borderRadius: 2 } }),
     t));
 /* ---------- PLANO ---------- */
-function PlanoSemanal({ plano, segAtual, cfg }) {
+const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+const COR_MARCA = { pd: C.amber, pn: C.red, fo: C.ok, se: C.ink3 };
+const SIGLA_MARCA = { pd: "PD", pn: "PN", fo: "F", se: "×" };
+// escala do mês: toque no dia para alternar entre plantão diurno, plantão noturno/24 h, folga, sem estudo e nada
+function CalendarioEscala({ cfg, escala, hoje, marcarDia, confirmarMes, irParaDados }) {
+    const [mes, setMes] = useState(hoje.slice(0, 7));
+    const [a, m] = mes.split("-").map(Number);
+    const primeiro = `${mes}-01`, nDias = new Date(a, m, 0).getDate(), vazio = parse(primeiro).getDay();
+    const blocosInt = blocosInternato(cfg);
+    const dias = Array.from({ length: nDias }, (_, i) => {
+        const d = `${mes}-${String(i + 1).padStart(2, "0")}`;
+        const info = infoDia(d, cfg, escala, blocosInt);
+        return { ...info, cap: Math.round(info.min * fatorCarga(sabado(d), cfg)) };
+    });
+    const blocosMes = blocosInt.filter((b) => b.ini <= `${mes}-${String(nDias).padStart(2, "0")}` && b.fim >= primeiro);
+    const perfis = perfisDe(cfg);
+    const esperados = blocosMes.some((b) => (perfis[b.perfil] || {}).plantoesSemana > 0);
+    const lancada = mesConfirmado(escala, primeiro);
+    const mudar = (k) => { const d = new Date(a, m - 1 + k, 1); setMes(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`); };
+    const total = dias.reduce((s, d) => s + d.cap, 0);
+    const seta = { ...BOTAO2, padding: "4px 12px", fontSize: 15, lineHeight: 1 };
+    return (React.createElement("div", { style: { ...CARTAO, padding: 12 } },
+        React.createElement("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between" } },
+            React.createElement("button", { "aria-label": "M\u00EAs anterior", style: seta, onClick: () => mudar(-1) }, "\u2039"),
+            React.createElement("span", { style: { fontFamily: SERIF, fontSize: 16 } },
+                MESES[m - 1],
+                " de ",
+                a),
+            React.createElement("button", { "aria-label": "Pr\u00F3ximo m\u00EAs", style: seta, onClick: () => mudar(1) }, "\u203A")),
+        React.createElement("div", { style: { ...nota(8), textAlign: "center" } },
+            blocosMes.length ? blocosMes.map((b) => `${b.nome} (${perfis[b.perfil] ? perfis[b.perfil].nome : b.perfil})`).join(" · ")
+                : cfg.internato ? "Nenhum bloco do internato neste mês" : "Internato ainda não configurado",
+            " · ",
+            fmtMin(total),
+            " no m\u00EAs"),
+        React.createElement("div", { role: "grid", "aria-label": "Escala do m\u00EAs", style: { display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 3, marginTop: 10 } },
+            DIA_SEM.map((d) => React.createElement("div", { key: d, style: { fontSize: 10.5, color: C.ink2, textAlign: "center", paddingBottom: 2 } }, d)),
+            Array.from({ length: vazio }, (_, i) => React.createElement("div", { key: "v" + i })),
+            dias.map((d) => {
+                const k = SEQUENCIA_MARCAS.indexOf(d.marca || ""), prox = SEQUENCIA_MARCAS[(k + 1) % SEQUENCIA_MARCAS.length];
+                const cor = COR_MARCA[d.marca] || (d.tipo === "pos" ? C.card : C.line);
+                return (React.createElement("button", { key: d.data, onClick: () => marcarDia(d.data, prox), "aria-label": `${Number(d.data.slice(8))}: ${d.marca ? MARCAS[d.marca] : TIPO_DIA[d.tipo] || "dia comum"}, ${d.cap} minutos`, style: { background: d.data === hoje ? C.acentoSuave : C.noite, border: `1px solid ${cor}`, borderRadius: 6,
+                        padding: "4px 0 3px", cursor: "pointer", color: C.ink, fontFamily: SANS, minHeight: 50 } },
+                    React.createElement("div", { style: { fontSize: 12.5, fontWeight: d.data === hoje ? 700 : 500 } }, Number(d.data.slice(8))),
+                    React.createElement("div", { style: { fontSize: 10, color: COR_MARCA[d.marca] || (d.tipo === "pos" ? C.card : C.ink3), fontWeight: 600, minHeight: 12 } }, d.marca ? SIGLA_MARCA[d.marca] : d.tipo === "pos" ? "pós" : ""),
+                    React.createElement("div", { style: { fontSize: 10, color: d.provisorio ? C.amber : C.ink2 } }, d.cap)));
+            })),
+        React.createElement("div", { style: { ...nota(9), display: "flex", flexWrap: "wrap", gap: "4px 12px" } },
+            React.createElement("span", null,
+                React.createElement("b", { style: { color: C.amber } }, "PD"),
+                " plant\u00E3o diurno"),
+            React.createElement("span", null,
+                React.createElement("b", { style: { color: C.red } }, "PN"),
+                " noturno ou 24 h"),
+            React.createElement("span", null,
+                React.createElement("b", { style: { color: C.card } }, "p\u00F3s"),
+                " p\u00F3s-plant\u00E3o"),
+            React.createElement("span", null,
+                React.createElement("b", { style: { color: C.ok } }, "F"),
+                " folga"),
+            React.createElement("span", null,
+                React.createElement("b", { style: { color: C.ink3 } }, "\u00D7"),
+                " sem estudo"),
+            React.createElement("span", null, "n\u00FAmero: minutos de estudo")),
+        React.createElement("div", { style: { marginTop: 10, borderTop: `1px solid ${C.line}`, paddingTop: 10 } },
+            React.createElement(Opcao, { marcada: lancada, aoMudar: (v) => confirmarMes(mes, v) },
+                "Escala de ",
+                MESES[m - 1],
+                " lan\u00E7ada"),
+            React.createElement("div", { style: nota(6) }, lancada ? "Dias sem marca contam como dias comuns do bloco."
+                : esperados ? `Até a escala sair, o app desconta os plantões esperados do bloco e planeja com ${Math.round(MARGEM_SEM_ESCALA * 100)}% (minutos em amarelo). Marcar um dia já dá o mês como lançado.`
+                    : "Marque os plantões quando a escala sair. Marcar um dia já dá o mês como lançado."),
+            !cfg.internato && React.createElement("button", { style: { ...BOTAO2, marginTop: 10, width: "100%" }, onClick: irParaDados }, "Configurar os blocos do internato"))));
+}
+function PlanoSemanal({ plano, segAtual, cfg, escala = {}, hoje, marcarDia, confirmarMes, irParaDados }) {
     return (React.createElement("div", null,
+        marcarDia && React.createElement(React.Fragment, null,
+            React.createElement(SecaoTitulo, { texto: "Escala do internato" }),
+            React.createElement(CalendarioEscala, { cfg: cfg, escala: escala, hoje: hoje, marcarDia: marcarDia, confirmarMes: confirmarMes, irParaDados: irParaDados })),
         React.createElement(SecaoTitulo, { texto: "Pr\u00F3ximas 14 semanas" }),
         plano.semanas.slice(0, 14).map((s) => {
             const cont = (t) => s.itens.filter((i) => i.tipo === t);
@@ -2169,6 +4558,8 @@ function PlanoSemanal({ plano, segAtual, cfg }) {
                         "/",
                         s.cap,
                         " pts",
+                        cfg.internato && s.minutos ? ` · ${fmtMin(s.minutos)}` : "",
+                        s.provisoria ? " · estimada" : "",
                         s.fator < 1 ? " · reduzida" : "")),
                 cont("aula").map((i) => (React.createElement("div", { key: i.id, style: { fontSize: 13.5, lineHeight: 1.5, display: "flex", gap: 7 } },
                     React.createElement("span", { style: { width: 3, background: areaColor(i.area), flexShrink: 0 } }),
@@ -2234,12 +4625,59 @@ function Bonus({ bonus, cfg, setCfg, toggle }) {
             React.createElement("div", { style: nota(11) }, "Uma estrela significa duas ou tr\u00EAs quest\u00F5es entre 2021 e 2025; nenhuma estrela, menos de duas naquela banca. S\u00E3o o fim da fila, n\u00E3o conte\u00FAdo descartado."))));
 }
 /* ---------- MAPA ---------- */
-function Mapa({ blocos, recuar, avancar, cfg, adiados }) {
+// desempenho em questões: totais por grande área e por banca, e registro de um bloco avulso
+function Desempenho({ blocos, questoes = {}, registrarQuestoes }) {
+    const [novo, setNovo] = useState(false);
+    const [tema, setTema] = useState("");
+    const porId = Object.fromEntries(blocos.map((b) => [b.id, b]));
+    const regs = Object.entries(questoes).map(([id, r]) => ({ id, ...r, area: (porId[r.blocoId] || {}).area || r.area || "OUTRAS" }));
+    const soma = (l) => l.reduce((a, r) => ({ feitas: a.feitas + (r.feitas || 0), acertos: a.acertos + (r.acertos || 0) }), { feitas: 0, acertos: 0 });
+    const areas = [...Object.keys(AREAS), "OUTRAS"].map((a) => [a, soma(regs.filter((r) => r.area === a))]).filter(([, t]) => t.feitas > 0);
+    const bancas = BANCAS.filter(Boolean).map((b) => [b, soma(regs.filter((r) => r.banca === b))]).filter(([, t]) => t.feitas > 0);
+    const geral = soma(regs);
+    const linha = (rot, t, cor) => (React.createElement("div", { key: rot, style: { display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, marginBottom: 5 } },
+        React.createElement("span", { style: { width: 92, color: cor || C.ink2, flexShrink: 0 } }, rot),
+        React.createElement("span", { style: { flex: 1, height: 6, background: C.line, borderRadius: 3 } },
+            React.createElement("span", { style: { display: "block", width: pctAcerto(t) + "%", height: "100%", background: corDoProgresso(pctAcerto(t) / 100), borderRadius: 3 } })),
+        React.createElement("span", { style: { width: 92, textAlign: "right", color: C.ink2, flexShrink: 0 } },
+            t.acertos,
+            "/",
+            t.feitas,
+            " \u00B7 ",
+            pctAcerto(t),
+            "%")));
+    return (React.createElement(React.Fragment, null,
+        React.createElement(SecaoTitulo, { texto: `Desempenho em questões${geral.feitas ? ` · ${pctAcerto(geral)}% de ${geral.feitas}` : ""}` }),
+        React.createElement("div", { style: CARTAO },
+            !geral.feitas && React.createElement("div", { style: nota(0) }, "Nenhum bloco registrado ainda. Ao concluir quest\u00F5es ou revis\u00F5es na aba Semana, toque em \u201Cacertos\u201D; ou registre aqui um bloco avulso."),
+            areas.map(([a, t]) => linha(a.charAt(0) + a.slice(1).toLowerCase(), t, areaColor(a))),
+            bancas.length > 0 && React.createElement("div", { style: { borderTop: `1px solid ${C.line}`, margin: "8px 0", paddingTop: 8 } }, bancas.map(([b, t]) => linha(b, t))),
+            !novo ? React.createElement("button", { style: { ...BOTAO2, marginTop: 8, width: "100%" }, onClick: () => setNovo(true) }, "Registrar bloco avulso")
+                : React.createElement("div", { style: { marginTop: 8 } },
+                    React.createElement("select", { "aria-label": "Tema", style: CAMPO, value: tema, onChange: (e) => setTema(e.target.value) },
+                        React.createElement("option", { value: "" }, "Escolha o tema"),
+                        blocos.map((b) => React.createElement("option", { key: b.id, value: b.id },
+                            b.semana,
+                            " \u00B7 ",
+                            b.tema))),
+                    tema && React.createElement(FormQuestoes, { inicial: {}, cancelar: () => { setNovo(false); setTema(""); }, salvar: (v) => {
+                            const b = porId[tema];
+                            registrarQuestoes("q_avulso_" + Date.now().toString(36), { ...v, blocoId: b.id, tema: b.tema, area: b.area, etapa: "avulso" });
+                            setNovo(false);
+                            setTema("");
+                        } }),
+                    !tema && React.createElement("button", { style: { ...BOTAO2, marginTop: 8 }, onClick: () => setNovo(false) }, "Cancelar")))));
+}
+function Mapa({ blocos, recuar, avancar, cfg, adiados, questoes = {}, registrarQuestoes }) {
     const passo = { width: 24, height: 24, border: `1px solid ${C.line}`, background: "transparent", color: C.ink,
         fontSize: 14, lineHeight: 1, cursor: "pointer", padding: 0, fontFamily: SANS };
     const porSemana = {};
     blocos.forEach((b) => { var _a; return (porSemana[_a = b.semana] || (porSemana[_a] = [])).push(b); });
+    // acerto acumulado de cada tema
+    const acerto = {};
+    Object.values(questoes).forEach((r) => { var _a; const t = (acerto[_a = r.blocoId] || (acerto[_a] = { feitas: 0, acertos: 0 })); t.feitas += r.feitas || 0; t.acertos += r.acertos || 0; });
     return (React.createElement("div", null,
+        registrarQuestoes && React.createElement(Desempenho, { blocos: blocos, questoes: questoes, registrarQuestoes: registrarQuestoes }),
         React.createElement(SecaoTitulo, { texto: `${Object.keys(porSemana).length} semanas · você está na ${cfg.semanaAtual}` }),
         React.createElement("div", { style: { fontSize: 12, color: C.ink2, margin: "-2px 0 10px", lineHeight: 1.5 } }, "Em cada mat\u00E9ria, + marca a etapa atual como feita e \u2212 desmarca a \u00FAltima, restaurando as datas anteriores."),
         Object.keys(porSemana).sort().map((s) => {
@@ -2263,7 +4701,12 @@ function Mapa({ blocos, recuar, avancar, cfg, adiados }) {
                         adiados[b.id + ":" + b.etapa] ? React.createElement("span", { style: { color: C.amber } },
                             " \u00B7 adiada ",
                             adiados[b.id + ":" + b.etapa],
-                            "\u00D7") : null),
+                            "\u00D7") : null,
+                        acerto[b.id] && acerto[b.id].feitas > 0 ? React.createElement("span", { style: { color: corDoProgresso(pctAcerto(acerto[b.id]) / 100), fontSize: 11.5 } },
+                            " \u00B7 ",
+                            pctAcerto(acerto[b.id]),
+                            "% em ",
+                            acerto[b.id].feitas) : null),
                     React.createElement("span", { style: { display: "flex", alignItems: "center", gap: 4, flexShrink: 0 } },
                         React.createElement("button", { onClick: () => recuar(b.id), disabled: b.etapa === 0, "aria-label": "Recuar etapa", title: "Desmarcar a \u00FAltima etapa", style: { ...passo, opacity: b.etapa === 0 ? 0.3 : 1 } }, "\u2212"),
                         React.createElement("span", { style: { fontSize: 11.5, whiteSpace: "nowrap", minWidth: 78, textAlign: "center",
@@ -2381,6 +4824,7 @@ function PainelAnki({ cfg, setCfg, blocos, lerAnki, ankiMsg, locAnki: loc, setLo
     const chip = { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11.5, padding: "3px 4px 3px 8px",
         border: `1px solid ${C.line}`, color: C.card, margin: "4px 5px 0 0", maxWidth: "100%" };
     return (React.createElement("div", { style: CARTAO },
+        cfgCartoes(cfg).ativo && React.createElement("div", { style: { fontSize: 12.5, color: C.amber, marginBottom: 10, lineHeight: 1.45 } }, "Os flashcards do app est\u00E3o ativos (aba Cart\u00F5es): a leitura do Anki fica desligada. A associa\u00E7\u00E3o aula \u2192 baralho abaixo continua valendo, agora com os baralhos do app."),
         React.createElement(Opcao, { marcada: loc.ativo, aoMudar: (v) => {
                 atualizarLoc({ ativo: v, fonte });
                 if (!v && cfg.ankiLeitor && cfg.ankiLeitor.id === idAparelho())
@@ -2455,8 +4899,190 @@ function PainelAnki({ cfg, setCfg, blocos, lerAnki, ankiMsg, locAnki: loc, setLo
             })(),
             React.createElement("div", { style: { fontSize: 11.5, color: C.ink2, marginTop: 8, lineHeight: 1.5 } }, "Aulas em amarelo est\u00E3o sem baralho. Na lista de adicionar, \"\u2022\" indica baralho j\u00E1 usado em outra aula. Um mesmo baralho pode servir a duas aulas (ex.: Trauma I e II).")))));
 }
-function Dados({ estado, aplicarEstado, setCfg, setBlocos, setAdiados, plano, hoje, sync, lerAnki, ankiMsg, locAnki, setLocAnki }) {
-    const { cfg, blocos, bonus, registro, adiados, excluidos, anki, bonusAdiado } = estado;
+// curso ativo e importação de outro cronograma (CSV exportado do Notion ou JSON)
+function PainelCurso({ curso, trocarCurso, blocos }) {
+    const [nomeC, setNomeC] = useState("MED 2027");
+    const [inicio, setInicio] = useState("2027-01-10");
+    const [texto, setTexto] = useState("");
+    const [res, setRes] = useState(null);
+    const arquivo = useRef(null);
+    const avaliar = (t) => { setTexto(t); setRes(t.trim() ? montarCurso(t, { nome: nomeC, inicio }) : null); };
+    const semanas = ordemDe(cronoDe(curso));
+    return (React.createElement("div", { style: CARTAO },
+        React.createElement("div", { style: { fontSize: 13.5 } },
+            "Curso ativo: ",
+            React.createElement("b", null, nomeDoCurso(curso))),
+        React.createElement("div", { style: nota(4) },
+            blocos.length,
+            " aulas em ",
+            semanas.length,
+            " semanas",
+            curso && curso.inicio ? ` · início em ${fmt(curso.inicio)}` : ""),
+        React.createElement("div", { style: { marginTop: 12, borderTop: `1px solid ${C.line}`, paddingTop: 12 } },
+            React.createElement("div", { style: { fontSize: 13 } }, "Importar outro cronograma"),
+            React.createElement("div", { style: nota(4) }, "CSV exportado do Notion (colunas de semana, \u00E1rea, aula e aulas b\u00F4nus) ou JSON. As estrelas das b\u00F4nus e as trilhas de quest\u00F5es v\u00EAm do MEDCURSO 2026 quando o t\u00EDtulo coincide."),
+            React.createElement("label", { style: { ...rotulo, marginTop: 10 } }, "Nome do curso"),
+            React.createElement("input", { style: { ...CAMPO, marginTop: 5 }, value: nomeC, onChange: (e) => { setNomeC(e.target.value); if (texto)
+                    setRes(montarCurso(texto, { nome: e.target.value, inicio })); } }),
+            React.createElement("label", { style: { ...rotulo, marginTop: 10 } }, "In\u00EDcio do curso"),
+            React.createElement("input", { style: { ...CAMPO, marginTop: 5 }, type: "date", value: inicio, onChange: (e) => { setInicio(e.target.value); if (texto)
+                    setRes(montarCurso(texto, { nome: nomeC, inicio: e.target.value })); } }),
+            inicio && React.createElement("div", { style: nota(5) },
+                "A semana do app come\u00E7a no s\u00E1bado: a semana 1 vai de ",
+                fmt(sabado(inicio)),
+                " a ",
+                fmt(addDays(sabado(inicio), 6)),
+                "."),
+            React.createElement("div", { style: { display: "flex", gap: 7, marginTop: 10 } },
+                React.createElement("button", { style: BOTAO2, onClick: () => arquivo.current.click() }, "Escolher arquivo"),
+                React.createElement("input", { ref: arquivo, type: "file", accept: ".csv,.tsv,.txt,.json,text/csv,application/json", style: { display: "none" }, onChange: async (e) => { const f = e.target.files[0]; e.target.value = ""; if (f)
+                        avaliar(await f.text()); } })),
+            React.createElement("textarea", { rows: 3, style: { ...CAMPO, marginTop: 8, fontFamily: "monospace", fontSize: 12 }, placeholder: "\u2026ou cole aqui o CSV ou o JSON", value: texto, onChange: (e) => avaliar(e.target.value) }),
+            res && res.erro && React.createElement("div", { style: { fontSize: 12.5, color: C.red, marginTop: 8 } }, res.erro),
+            res && res.curso && (React.createElement("div", { style: { marginTop: 10 } },
+                React.createElement(Aviso, { cor: C.card, fundo: C.noite },
+                    React.createElement("b", null, res.curso.nome),
+                    ": ",
+                    res.resumo.aulas,
+                    " aulas em ",
+                    res.resumo.semanas,
+                    " semanas \u00B7 ",
+                    res.resumo.bonus,
+                    " aulas b\u00F4nus,",
+                    " ",
+                    res.resumo.comEstrelas,
+                    " com estrelas de banca.",
+                    res.resumo.trilhaHerdada > 0 && React.createElement(React.Fragment, null,
+                        " Trilha de quest\u00F5es herdada em ",
+                        res.resumo.trilhaHerdada,
+                        " aulas."),
+                    res.resumo.semArea > 0 && React.createElement("span", { style: { color: C.amber } },
+                        " ",
+                        res.resumo.semArea,
+                        " aulas sem \u00E1rea reconhecida entraram como Cl\u00EDnica."),
+                    React.createElement("div", { style: { marginTop: 6, color: C.ink2 } },
+                        "Primeiras aulas: ",
+                        res.curso.crono.slice(0, 3).map((c) => `${c[0]} · ${c[2]}`).join("; "))),
+                React.createElement("button", { style: { ...BOTAO, marginTop: 10, width: "100%" }, onClick: () => {
+                        if (!window.confirm(`Ativar ${res.curso.nome}?\n\nO progresso de ${nomeDoCurso(curso)} vai para um backup, baixado agora, ` +
+                            "e o novo cronograma começa do zero. Histórico semanal, escala, questões e ajustes continuam."))
+                            return;
+                        trocarCurso({ ...res.curso, inicio });
+                        setTexto("");
+                        setRes(null);
+                    } }, "Ativar este cronograma"))))));
+}
+// blocos do internato (na ordem, com a duração de cada um) e perfis de carga
+function PreencherUnifesp({ preencher }) {
+    const [g, setG] = useState("F"), [sub, setSub] = useState("2");
+    const campo = { ...CAMPO, padding: "7px 8px", fontSize: 13.5, width: "auto" };
+    return (React.createElement("div", { style: { marginBottom: 12, paddingBottom: 12, borderBottom: `1px solid ${C.line}` } },
+        React.createElement("div", { style: { fontSize: 13 } }, "Calend\u00E1rio do 6\u00BA ano \u00B7 EPM/Unifesp 2027"),
+        React.createElement("div", { style: { display: "flex", gap: 7, marginTop: 8, alignItems: "center", flexWrap: "wrap" } },
+            React.createElement("label", { style: { fontSize: 12, color: C.ink2 } },
+                "Grupo",
+                " ",
+                React.createElement("select", { "aria-label": "Grupo do internato", style: campo, value: g, onChange: (e) => setG(e.target.value) }, "ABCDEFGHIJ".split("").map((x) => React.createElement("option", { key: x }, x)))),
+            React.createElement("label", { style: { fontSize: 12, color: C.ink2 } },
+                "Subgrupo",
+                " ",
+                React.createElement("select", { "aria-label": "Subgrupo do internato", style: campo, value: sub, onChange: (e) => setSub(e.target.value) },
+                    React.createElement("option", { value: "1" },
+                        g,
+                        "1"),
+                    React.createElement("option", { value: "2" },
+                        g,
+                        "2"))),
+            React.createElement("button", { style: { ...BOTAO2, padding: "7px 11px", fontSize: 12.5 }, onClick: () => preencher(blocosUnifesp2027(g, sub)) }, "Preencher os blocos")),
+        React.createElement("div", { style: nota(5) }, "Rod\u00EDzios de 04/01 a 31/10/2027, com as f\u00E9rias de 31/05 a 06/06. Os perfis de carga s\u00E3o uma estimativa inicial (emerg\u00EAncias e UTI pesados, enfermarias m\u00E9dios): ajuste nos perfis abaixo. Os feriados de 27 e 28/05 entram como folga na escala de maio.")));
+}
+function PainelInternato({ cfg, setCfg }) {
+    const it = cfg.internato || { inicio: "", blocos: [], perfis: {} };
+    const perfis = perfisDe(cfg);
+    // sobre a configuração mais recente (outro aparelho pode ter mudado algo enquanto a tela estava aberta)
+    const salvar = (n) => setCfg((c) => ({ ...c, internato: { ...(c.internato || { inicio: "", blocos: [], perfis: {} }), ...n } }));
+    const blocosDatados = blocosInternato({ ...cfg, internato: it.inicio ? it : { ...it, inicio: "2000-01-01" } });
+    const mudarBloco = (i, campo, v) => salvar({ blocos: it.blocos.map((b, k) => (k === i ? { ...b, [campo]: v } : b)) });
+    const mover = (i, d) => { const l = [...it.blocos], j = i + d; if (j < 0 || j >= l.length)
+        return; [l[i], l[j]] = [l[j], l[i]]; salvar({ blocos: l }); };
+    const [perfilAberto, setPerfilAberto] = useState("");
+    const pequeno = { ...CAMPO, padding: "7px 8px", fontSize: 13.5 };
+    const botaoMini = { width: 28, height: 30, border: `1px solid ${C.line}`, background: "transparent", color: C.ink2, borderRadius: 6,
+        cursor: "pointer", padding: 0, fontSize: 13, flexShrink: 0 };
+    return (React.createElement("div", { style: CARTAO },
+        React.createElement(PreencherUnifesp, { preencher: (blocos) => {
+                if (it.blocos.length && !window.confirm("Substituir os blocos atuais pelos do calendário?"))
+                    return;
+                salvar({ inicio: UNIFESP_2027.inicio, blocos: blocos.map((x, i) => ({ ...x, id: "u" + Date.now().toString(36) + i })) });
+            } }),
+        React.createElement("label", { style: { ...rotulo, marginTop: 12 } }, "In\u00EDcio do primeiro bloco"),
+        React.createElement("input", { style: { ...CAMPO, marginTop: 5 }, type: "date", value: it.inicio || "", onChange: (e) => salvar({ inicio: e.target.value }) }),
+        React.createElement("div", { style: nota(6) }, "Coloque os blocos na ordem, com a dura\u00E7\u00E3o em semanas. As datas de cada bloco saem da\u00ED."),
+        it.blocos.map((b, i) => (React.createElement("div", { key: b.id, style: { borderTop: `1px solid ${C.line}`, marginTop: 10, paddingTop: 10 } },
+            React.createElement("div", { style: { display: "flex", gap: 6, alignItems: "center" } },
+                React.createElement("input", { "aria-label": "Nome do bloco", style: { ...pequeno, flex: 1 }, value: b.nome, onChange: (e) => mudarBloco(i, "nome", e.target.value) }),
+                React.createElement("button", { "aria-label": "Subir bloco", style: botaoMini, onClick: () => mover(i, -1) }, "\u2191"),
+                React.createElement("button", { "aria-label": "Descer bloco", style: botaoMini, onClick: () => mover(i, 1) }, "\u2193"),
+                React.createElement("button", { "aria-label": "Remover bloco", style: { ...botaoMini, color: C.red }, onClick: () => salvar({ blocos: it.blocos.filter((_, k) => k !== i) }) }, "\u2715")),
+            React.createElement("div", { style: { display: "flex", gap: 6, marginTop: 6 } },
+                React.createElement("select", { "aria-label": "Perfil de carga", style: { ...pequeno, flex: 1.6 }, value: b.perfil, onChange: (e) => mudarBloco(i, "perfil", e.target.value) }, Object.entries(perfis).map(([k, p]) => React.createElement("option", { key: k, value: k }, p.nome))),
+                React.createElement("input", { "aria-label": "Semanas", inputMode: "decimal", style: { ...pequeno, flex: 0.7 }, value: String(b.semanas ?? "").replace(".", ","), onChange: (e) => {
+                        const t = e.target.value.replace(",", ".");
+                        // aceita decimais durante a digitação ("1," → "1,5"); o cálculo das datas usa o número
+                        if (/^\d{0,2}(\.\d?)?$/.test(t))
+                            mudarBloco(i, "semanas", t === "" || t.endsWith(".") ? t : Number(t));
+                    } }),
+                React.createElement("span", { style: { fontSize: 12, color: C.ink2, alignSelf: "center" } }, "sem.")),
+            it.inicio && blocosDatados[i] && React.createElement("div", { style: nota(5) },
+                fmt(blocosDatados[i].ini),
+                " a ",
+                fmt(blocosDatados[i].fim))))),
+        React.createElement("button", { style: { ...BOTAO2, marginTop: 12, width: "100%" }, onClick: () => salvar({
+                blocos: [...it.blocos, { id: "i" + Date.now().toString(36), nome: `Bloco ${it.blocos.length + 1}`, perfil: "enfermaria", semanas: 8 }]
+            }) }, "Acrescentar bloco"),
+        cfg.internato && React.createElement("button", { style: { ...BOTAO2, marginTop: 8, width: "100%", color: C.red, borderColor: C.red }, onClick: () => { if (window.confirm("Desligar o internato? A capacidade volta a ser a fixa em pontos por semana."))
+                setCfg({ ...cfg, internato: null }); } }, "Desligar o internato"),
+        React.createElement("div", { style: { marginTop: 14, borderTop: `1px solid ${C.line}`, paddingTop: 12 } },
+            React.createElement("div", { style: { fontSize: 13 } }, "Perfis de carga (minutos de estudo por dia)"),
+            React.createElement("div", { style: nota(4) }, "Valores iniciais para calibrar com o uso. Plant\u00F5es por semana: quantos o app sup\u00F5e enquanto a escala do m\u00EAs n\u00E3o sai."),
+            Object.entries(perfis).map(([k, p]) => (React.createElement("div", { key: k, style: { marginTop: 8 } },
+                React.createElement("button", { onClick: () => setPerfilAberto(perfilAberto === k ? "" : k), style: { border: "none", background: "none", padding: 0,
+                        cursor: "pointer", color: C.acento, fontSize: 13, fontFamily: SANS, textAlign: "left" } },
+                    p.nome,
+                    ": ",
+                    p.util,
+                    " min no dia comum \u00B7 ",
+                    p.plantao,
+                    " no plant\u00E3o \u00B7 ",
+                    p.pos,
+                    " no p\u00F3s \u00B7 ",
+                    p.folga,
+                    " na folga"),
+                perfilAberto === k && React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6, marginTop: 6 } }, [["util", "Dia comum"], ["plantao", "Plantão"], ["pos", "Pós-plantão"], ["folga", "Folga e fim de semana"], ["plantoesSemana", "Plantões/semana"]].map(([c, r]) => (React.createElement("label", { key: c, style: { fontSize: 11, color: C.ink2 } },
+                    r,
+                    React.createElement("input", { inputMode: "numeric", style: pequeno, value: p[c], onChange: (e) => {
+                            const v = Math.max(0, Number(e.target.value.replace(/\D/g, "")) || 0);
+                            salvar({ perfis: { ...(it.perfis || {}), [k]: { ...((it.perfis || {})[k] || {}), [c]: v } } });
+                        } }))))))))),
+        React.createElement("div", { style: { marginTop: 14, borderTop: `1px solid ${C.line}`, paddingTop: 12 } },
+            React.createElement(Faixa, { cfg: cfg, setCfg: setCfg, chave: "minPorPonto", min: "10", max: "30", passo: "1" }),
+            React.createElement("div", { style: { fontSize: 13, marginTop: 6 } },
+                "1 ponto = ",
+                cfg.minPorPonto,
+                " minutos"),
+            React.createElement("div", { style: nota(4) },
+                "Aula ",
+                5 * cfg.minPorPonto,
+                " min \u00B7 b\u00F4nus ",
+                3 * cfg.minPorPonto,
+                " \u00B7 quest\u00F5es ",
+                2 * cfg.minPorPonto,
+                " \u00B7 revis\u00E3o ",
+                cfg.minPorPonto,
+                "."))));
+}
+function Dados({ estado, aplicarEstado, setCfg, setBlocos, setAdiados, plano, hoje, sync, lerAnki, ankiMsg, locAnki, setLocAnki, trocarCurso }) {
+    const { cfg, blocos, bonus, registro, adiados, excluidos, anki, bonusAdiado, escala, questoes, curso } = estado;
     const [saida, setSaida] = useState("");
     const [nome, setNome] = useState("");
     const [texto, setTexto] = useState("");
@@ -2465,46 +5091,48 @@ function Dados({ estado, aplicarEstado, setCfg, setBlocos, setAdiados, plano, ho
         let out = "", n = "";
         if (tipo === "backup") {
             n = "estudos-backup.json";
-            out = JSON.stringify({ versao: 9, exportadoEm: hoje, cfg, blocos, bonus, registro, adiados, excluidos, anki, bonusAdiado }, null, 2);
+            out = JSON.stringify({ versao: 9, exportadoEm: hoje, cfg, blocos, bonus, registro, adiados, excluidos, anki, bonusAdiado, escala, questoes, curso }, null, 2);
         }
         else if (tipo === "historico") {
             n = "cumprimento-semanal.csv";
-            const l = ["semana_iniciada_em;itens_planejados;itens_cumpridos;pontos_planejados;pontos_cumpridos"];
+            const l = ["semana_iniciada_em;itens_planejados;itens_cumpridos;pontos_planejados;pontos_cumpridos;meta_inicial_pontos"];
             Object.keys(registro).sort().forEach((k) => {
                 const r = registro[k];
                 const tp = r.planejados.reduce((a, p) => a + (p.peso || 0), 0);
                 const fp = r.planejados.filter((p) => r.feitos.includes(p.id)).reduce((a, p) => a + (p.peso || 0), 0);
-                l.push([k, r.planejados.length, r.feitos.length, tp, fp].join(";"));
+                l.push([k, r.planejados.length, r.feitos.length, tp, fp, r.meta0 ?? ""].join(";"));
             });
+            out = l.join("\n");
+        }
+        else if (tipo === "questoes") {
+            n = "questoes.csv";
+            const l = ["data;tema;etapa;banca;feitas;acertos;percentual"];
+            Object.values(questoes || {}).sort((a, b) => String(a.em).localeCompare(String(b.em))).forEach((r) => l.push([r.em, String(r.tema || "").replace(/;/g, ","), r.etapa || "", r.banca || "", r.feitas, r.acertos, pctAcerto(r)].join(";")));
             out = l.join("\n");
         }
         else {
             n = "plano-semanal.csv";
-            const l = ["semana_de;capacidade;tipo;etapa;semana_medcurso;tema;pontos;adiada_vezes"];
+            const l = ["semana_de;capacidade;tipo;etapa;semana_curso;tema;pontos;adiada_vezes"];
             plano.semanas.forEach((s) => s.itens.forEach((i) => l.push([s.seg, s.cap, i.tipo, i.rotulo, i.semana, i.tema.replace(/;/g, ","), i.peso, i.adiado || 0].join(";"))));
             out = l.join("\n");
         }
         setSaida(out);
         setNome(n);
         setMsg("");
-        try {
-            const b = new Blob([out], { type: "text/plain;charset=utf-8" });
-            const a = document.createElement("a");
-            a.href = URL.createObjectURL(b);
-            a.download = n;
-            a.click();
-            URL.revokeObjectURL(a.href);
-        }
-        catch { }
+        baixar(n, out);
     };
     return (React.createElement("div", null,
         React.createElement(SecaoTitulo, { texto: "Sincroniza\u00E7\u00E3o" }),
         React.createElement(PainelSync, { sync: sync }),
         React.createElement(SecaoTitulo, { texto: "Vers\u00E3o e atualiza\u00E7\u00F5es" }),
         React.createElement(PainelVersao, null),
+        React.createElement(SecaoTitulo, { texto: "Curso e cronograma" }),
+        React.createElement(PainelCurso, { curso: curso, trocarCurso: trocarCurso, blocos: blocos }),
+        React.createElement(SecaoTitulo, { texto: "Internato" }),
+        React.createElement(PainelInternato, { cfg: cfg, setCfg: setCfg }),
         React.createElement(SecaoTitulo, { texto: "Anki" }),
         React.createElement(PainelAnki, { cfg: cfg, setCfg: setCfg, blocos: blocos, lerAnki: lerAnki, ankiMsg: ankiMsg, locAnki: locAnki, setLocAnki: setLocAnki }),
-        React.createElement(Secao, { titulo: "Capacidade semanal" },
+        React.createElement(Secao, { titulo: cfg.internato ? "Capacidade fora do internato" : "Capacidade semanal" },
             React.createElement(Faixa, { cfg: cfg, setCfg: setCfg, chave: "pontosSemana", min: "10", max: "60", passo: "1" }),
             React.createElement("div", { style: { fontSize: 13, marginTop: 6 } },
                 cfg.pontosSemana,
@@ -2512,9 +5140,10 @@ function Dados({ estado, aplicarEstado, setCfg, setBlocos, setAdiados, plano, ho
             React.createElement("div", { style: { fontSize: 12, color: C.ink2, marginTop: 8, lineHeight: 1.6 } },
                 "Aula 5 \u00B7 aula b\u00F4nus 3 \u00B7 quest\u00F5es 2 \u00B7 revis\u00E3o 1.",
                 React.createElement("br", null),
-                "Uma semana t\u00EDpica do extensivo custa cerca de 10 pontos s\u00F3 de aulas novas.")),
+                cfg.internato ? "Vale para os dias fora dos blocos do internato. Dentro deles, a meta sai dos minutos de cada dia."
+                    : "Uma semana típica do curso custa cerca de 10 pontos só de aulas novas.")),
         React.createElement(Secao, { titulo: "Horizonte do planejamento" },
-            React.createElement("label", { style: rotulo }, "\u00DAltima aula do extensivo"),
+            React.createElement("label", { style: rotulo }, "\u00DAltima aula do curso"),
             React.createElement("input", { style: { ...CAMPO, marginTop: 5, marginBottom: 12 }, type: "date", value: cfg.fimCronograma, onChange: (e) => setCfg({ ...cfg, fimCronograma: e.target.value }) }),
             React.createElement("label", { style: rotulo }, "Fim do planejamento em carga cheia"),
             React.createElement("input", { style: { ...CAMPO, marginTop: 5, marginBottom: 12 }, type: "date", value: cfg.fimPrimario, onChange: (e) => setCfg({ ...cfg, fimPrimario: e.target.value }) }),
@@ -2573,7 +5202,8 @@ function Dados({ estado, aplicarEstado, setCfg, setBlocos, setAdiados, plano, ho
             React.createElement("div", { style: { display: "flex", gap: 7, flexWrap: "wrap" } },
                 React.createElement("button", { style: BOTAO, onClick: () => exportar("backup") }, "Backup completo"),
                 React.createElement("button", { style: BOTAO2, onClick: () => exportar("plano") }, "Plano semanal"),
-                React.createElement("button", { style: BOTAO2, onClick: () => exportar("historico") }, "Hist\u00F3rico")),
+                React.createElement("button", { style: BOTAO2, onClick: () => exportar("historico") }, "Hist\u00F3rico"),
+                React.createElement("button", { style: BOTAO2, onClick: () => exportar("questoes") }, "Quest\u00F5es")),
             saida && (React.createElement("div", { style: { marginTop: 11 } },
                 React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 } },
                     React.createElement("span", { style: { fontSize: 12, color: C.ink2 } }, nome),
@@ -2591,8 +5221,10 @@ function Dados({ estado, aplicarEstado, setCfg, setBlocos, setAdiados, plano, ho
                         const d = JSON.parse(texto);
                         if (!d.blocos)
                             throw new Error();
-                        aplicarEstado({ cfg: { ...DEFAULT_CFG, ...(d.cfg || {}) }, blocos: d.blocos, bonus: d.bonus || bonus,
-                            registro: d.registro || {}, adiados: d.adiados || {}, excluidos: d.excluidos || {}, anki: d.anki, bonusAdiado: d.bonusAdiado });
+                        const cur = lerCurso(d.curso);
+                        aplicarEstado({ cfg: { ...DEFAULT_CFG, ...(d.cfg || {}) }, blocos: d.blocos, bonus: d.bonus || seedBonus(bonusDe(cur), prefixoDe(cur)),
+                            registro: d.registro || {}, adiados: d.adiados || {}, excluidos: d.excluidos || {}, anki: d.anki, bonusAdiado: d.bonusAdiado,
+                            escala: d.escala || {}, questoes: d.questoes || {}, curso: cur });
                         setMsg("Backup restaurado.");
                         setTexto("");
                     }
@@ -2602,12 +5234,12 @@ function Dados({ estado, aplicarEstado, setCfg, setBlocos, setAdiados, plano, ho
                 } }, "Restaurar backup"),
             msg && React.createElement("div", { style: { fontSize: 12.5, color: C.acento, marginTop: 9 } }, msg)),
         React.createElement(Secao, { titulo: "Semana atual e prova" },
-            React.createElement("input", { style: CAMPO, type: "number", min: "1", max: "46", value: cfg.semanaAtual, onChange: (e) => setCfg({ ...cfg, semanaAtual: Number(e.target.value) || 1, semanaBaseSeg: sabado(hoje) }) }),
-            React.createElement("div", { style: nota(7) }, "A semana avan\u00E7a sozinha todo s\u00E1bado. Ajuste aqui s\u00F3 se o extensivo pausar ou se voc\u00EA quiser pular."),
+            React.createElement("input", { style: CAMPO, type: "number", min: "1", max: ORDEM_SEMANAS[ORDEM_SEMANAS.length - 1] || 46, value: cfg.semanaAtual, onChange: (e) => setCfg({ ...cfg, semanaAtual: Number(e.target.value) || 1, semanaBaseSeg: sabado(hoje) }) }),
+            React.createElement("div", { style: nota(7) }, "A semana avan\u00E7a sozinha todo s\u00E1bado. Ajuste aqui s\u00F3 se o curso pausar ou se voc\u00EA quiser pular."),
             React.createElement("button", { style: { ...BOTAO2, marginTop: 9, width: "100%" }, onClick: () => { setBlocos(seed(cfg, hoje)); setMsg("Estado recalculado."); } }, "Recalcular estado das semanas"),
             React.createElement("input", { style: { ...CAMPO, marginTop: 13 }, value: cfg.nomeProva, onChange: (e) => setCfg({ ...cfg, nomeProva: e.target.value }) }),
             React.createElement("input", { style: { ...CAMPO, marginTop: 8 }, type: "date", value: cfg.dataProva, onChange: (e) => setCfg({ ...cfg, dataProva: e.target.value, provisorio: false }) }),
-            cfg.provisorio && React.createElement("div", { style: { fontSize: 12.5, color: C.amber, marginTop: 8, lineHeight: 1.45 } }, "Data provis\u00F3ria; editais de 2027 ainda n\u00E3o publicados."))));
+            cfg.provisorio && React.createElement("div", { style: { fontSize: 12.5, color: C.amber, marginTop: 8, lineHeight: 1.45 } }, "Data provis\u00F3ria at\u00E9 o edital. No ciclo de 2026, a Unifesp foi em 29/11 e a USP-SP em 06/12."))));
 }
 /* ---------- peças de interface reaproveitadas ---------- */
 const CARTAO = { background: C.surface, padding: 14, marginBottom: 12, borderRadius: 12 };
@@ -2630,4 +5262,2107 @@ const Aviso = ({ cor = C.amber, fundo = C.amberSoft, children }) => (React.creat
 const SecaoTitulo = ({ texto, cor }) => (React.createElement("h2", { style: { fontFamily: SERIF, fontSize: 16, fontWeight: 500, color: cor || C.ink, margin: "20px 0 10px", lineHeight: 1.3 } }, texto));
 const Vazio = ({ texto }) => (React.createElement("div", { style: { background: C.surface, padding: "16px 14px", fontSize: 13.5, color: C.ink2, lineHeight: 1.5, borderRadius: 12 } }, texto));
 /* ---------- montagem ---------- */
+/* ============================================================
+   FLASHCARDS NO APP
+   Notas e cartões vivem no próprio app (IndexedDB no aparelho, Firestore na nuvem), com o
+   agendamento do FSRS-6 (ts-fsrs, empacotado em fsrs.js). A coleção do Anki entra uma vez,
+   com o estado de memória de cada cartão, e depois o Anki deixa de ser necessário.
+
+   Sincronização sem conflito:
+   - revisões: cada aparelho grava só os próprios documentos, um por dia ("aparelho_AAAA-MM-DD"),
+     com as respostas daquele dia. O estado de um cartão é sempre o estado importado mais as
+     revisões em ordem de horário: todos os aparelhos chegam ao mesmo resultado;
+   - notas: 512 documentos ("lotes"), cada nota substituída inteira quando editada;
+   - imagens: um documento por imagem, já comprimida (o limite do Firestore é 1 MiB por documento);
+     as maiores são divididas em partes. Nada vai para o Cloud Storage (exigiria plano pago).
+   ============================================================ */
+const CARTOES_PADRAO = { ativo: false, novosPorDia: 20, retencao: 0.9, segundosPorCartao: 10 };
+const cfgCartoes = (cfg) => ({ ...CARTOES_PADRAO, ...((cfg && cfg.cartoes) || {}) });
+const ETAPAS = ["1m", "10m"], REETAPAS = ["10m"];
+// o dia de estudo vira às 4 h de São Paulo, como no Anki (o Brasil não tem horário de verão desde 2019)
+const VIRADA_HORA = 4, FUSO_SP = "-03:00";
+// (fuso fixo de -3 h: o cálculo roda dezenas de milhares de vezes ao refazer o agendamento, e o Intl é lento)
+const diaDeEstudo = (ms) => new Date(ms - (3 + VIRADA_HORA) * 3600e3).toISOString().slice(0, 10);
+const inicioDoDia = (dia) => Date.parse(`${dia}T0${VIRADA_HORA}:00:00${FUSO_SP}`);
+const fimDoDia = (ms) => inicioDoDia(addDays(diaDeEstudo(ms), 1));
+const NOTAS_RESPOSTA = [[1, "Errei"], [2, "Difícil"], [3, "Bom"], [4, "Fácil"]];
+// hash curto e estável (FNV-1a de 32 bits), para distribuir notas em lotes e nomear imagens na nuvem
+function fnv(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+} return h >>> 0; }
+// 512 lotes: com 20 mil notas, ~40 por documento, longe do limite de 1 MiB do Firestore mesmo com notas longas
+const LOTES = 512;
+const loteDaNota = (id) => "l" + String(fnv(String(id)) % LOTES).padStart(3, "0");
+const idMidia = (nome) => "m" + fnv(nome).toString(36) + "_" + fnv(nome + "#").toString(36);
+const novoId = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+/* ---------- armazenamento no aparelho (IndexedDB) ---------- */
+const BancoCartoes = {
+    _db: null,
+    abrir() {
+        if (!this._db)
+            this._db = new Promise((ok, erro) => {
+                const r = indexedDB.open("estudos-cartoes", 1);
+                r.onupgradeneeded = () => ["notas", "modelos", "revisoes", "midia", "meta", "estados"]
+                    .forEach((s) => { if (!r.result.objectStoreNames.contains(s))
+                    r.result.createObjectStore(s); });
+                r.onsuccess = () => ok(r.result);
+                r.onerror = () => erro(r.error);
+            }).catch((e) => { this._db = null; throw e; });
+        return this._db;
+    },
+    async todos(loja) {
+        const db = await this.abrir();
+        return new Promise((ok, erro) => {
+            const st = db.transaction(loja).objectStore(loja), out = [];
+            const r = st.openCursor();
+            r.onsuccess = () => { const c = r.result; if (c) {
+                out.push([c.key, c.value]);
+                c.continue();
+            }
+            else
+                ok(out); };
+            r.onerror = () => erro(r.error);
+        });
+    },
+    async chaves(loja) {
+        const db = await this.abrir();
+        return new Promise((ok, erro) => {
+            const r = db.transaction(loja).objectStore(loja).getAllKeys();
+            r.onsuccess = () => ok(r.result);
+            r.onerror = () => erro(r.error);
+        });
+    },
+    async ler(loja, k) {
+        const db = await this.abrir();
+        return new Promise((ok, erro) => {
+            const r = db.transaction(loja).objectStore(loja).get(k);
+            r.onsuccess = () => ok(r.result);
+            r.onerror = () => erro(r.error);
+        });
+    },
+    // pares [[chave, valor]]; valor undefined apaga
+    async gravar(loja, pares) {
+        if (!pares.length)
+            return;
+        const db = await this.abrir();
+        return new Promise((ok, erro) => {
+            const t = db.transaction(loja, "readwrite"), st = t.objectStore(loja);
+            pares.forEach(([k, v]) => (v === undefined ? st.delete(k) : st.put(v, k)));
+            t.oncomplete = () => ok();
+            t.onerror = () => erro(t.error);
+            t.onabort = () => erro(t.error);
+        });
+    },
+};
+/* ---------- agendamento (FSRS-6) ---------- */
+const agendadores = new Map();
+function agendador(retencao, maxIntervalo, variacao = false) {
+    const k = retencao + "|" + maxIntervalo + "|" + variacao;
+    if (!agendadores.has(k))
+        agendadores.set(k, FSRSLIB.fsrs(FSRSLIB.generatorParameters({
+            request_retention: retencao, maximum_interval: maxIntervalo, enable_fuzz: variacao, enable_short_term: true,
+            learning_steps: ETAPAS, relearning_steps: REETAPAS
+        })));
+    return agendadores.get(k);
+}
+// intervalo máximo: a próxima revisão não passa da data da prova (enquanto ela estiver a mais de uma semana)
+const maxIntervaloAte = (ms, dataProva) => {
+    const d = dataProva ? diffDays(diaDeEstudo(ms), dataProva) : 0;
+    return d >= 7 ? d : 36500;
+};
+// dia de estudo como número (dias desde 1970) e de volta: contas rápidas no sorteio da data
+const numDia = (ms) => Math.floor((ms - (3 + VIRADA_HORA) * 3600e3) / 86400e3);
+const numDeData = (d) => Math.floor(Date.parse(d + "T00:00:00Z") / 86400e3);
+const dataDeNum = (n) => new Date(n * 86400e3).toISOString().slice(0, 10);
+// variação do intervalo, como a do Anki: ±15% de 3 a 7 dias, ±10% até 20, ±5% acima
+const faixaVariacao = (ivl) => (ivl < 2.5 ? 0 : ivl < 7 ? 0.15 : ivl < 20 ? 0.1 : 0.05);
+// Variação e dias leves: a revisão cai num dia da faixa sorteado com peso igual ao tempo de estudo do dia (pela
+// escala e pelo bloco do internato). Dias de plantão recebem poucas revisões, "sem estudo" nenhuma, e a carga se
+// espalha como a variação do Anki. O sorteio vem do cartão e do horário da resposta: o mesmo histórico dá a mesma
+// data em qualquer aparelho.
+function ajustarDiaLeve(c, ts, ctx, id) {
+    if (!ctx || !ctx.cfg || c.state !== FSRSLIB.State.Review)
+        return c;
+    const f = faixaVariacao(c.scheduled_days);
+    if (!f)
+        return c;
+    const dia = numDia(c.due.getTime()), delta = Math.max(1, Math.round(c.scheduled_days * f)), amanha = numDia(ts) + 1;
+    const teto = ctx.cfg.dataProva && maxIntervaloAte(ts, ctx.cfg.dataProva) < 36500 ? numDeData(ctx.cfg.dataProva) : Infinity;
+    const cap = (n) => { let v = ctx.capMemo.get(n); if (v === undefined) {
+        v = Math.max(0, infoDia(dataDeNum(n), ctx.cfg, ctx.escala, ctx.blocosInt).min);
+        ctx.capMemo.set(n, v);
+    } return v; };
+    let total = 0;
+    const ini = Math.max(dia - delta, amanha), fim = Math.min(dia + delta, teto);
+    ctx.janela = [ini, fim]; // dias consultados: uma mudança na escala só refaz os cartões que olharam para eles
+    for (let n = ini; n <= fim; n++)
+        total += cap(n);
+    if (!total)
+        return c;
+    let r = (fnv(String(id) + ":" + ts) / 4294967296) * total, alvo = fim;
+    for (let n = ini; n <= fim; n++) {
+        const w = cap(n);
+        if (r < w) {
+            alvo = n;
+            break;
+        }
+        r -= w;
+    }
+    const k = alvo - dia;
+    if (!k)
+        return c;
+    return { ...c, due: new Date(c.due.getTime() + k * 86400e3), scheduled_days: c.scheduled_days + k };
+}
+function aplicarResposta(card, ts, nota, ctx, id = "") {
+    const c0 = card.due instanceof Date ? card : { ...card, due: new Date(card.due), last_review: card.last_review ? new Date(card.last_review) : undefined };
+    const cc = cfgCartoes(ctx && ctx.cfg);
+    const r = agendador(cc.retencao, maxIntervaloAte(ts, ctx && ctx.cfg && ctx.cfg.dataProva), false).next(c0, new Date(ts), nota);
+    return ajustarDiaLeve(r.card, ts, ctx, id);
+}
+const cartaoVazio = (ms) => FSRSLIB.createEmptyCard(new Date(ms));
+// estado gravado (datas como número) <-> cartão do ts-fsrs
+const paraGravar = (c) => ({ ...c, due: c.due.getTime(), last_review: c.last_review ? c.last_review.getTime() : null });
+const doGravado = (g) => ({ ...g, due: new Date(g.due), last_review: g.last_review ? new Date(g.last_review) : undefined });
+/* ---------- exibição: modelos, omissão de palavras e oclusão de imagem ---------- */
+const MODELOS_APP = {
+    m_basico: { id: "m_basico", nome: "Básico", tipo: 0, campos: ["Frente", "Verso"],
+        modelos: [{ nome: "Cartão 1", frente: "{{Frente}}", verso: "{{FrontSide}}<hr id=answer>{{Verso}}" }], css: "" },
+    m_invertido: { id: "m_invertido", nome: "Básico e invertido", tipo: 0, campos: ["Frente", "Verso"],
+        modelos: [{ nome: "Cartão 1", frente: "{{Frente}}", verso: "{{FrontSide}}<hr id=answer>{{Verso}}" },
+            { nome: "Cartão 2", frente: "{{Verso}}", verso: "{{FrontSide}}<hr id=answer>{{Frente}}" }], css: "" },
+    m_omissao: { id: "m_omissao", nome: "Omissão de palavras", tipo: 1, campos: ["Texto", "Extra"],
+        modelos: [{ nome: "Omissão", frente: "{{cloze:Texto}}", verso: "{{cloze:Texto}}<br>{{Extra}}" }], css: "" },
+};
+// limpeza por texto (reserva para quando não há DOMParser; no navegador vale prepararHtml): os atributos só são
+// procurados dentro das tags, para não apagar texto comum como "onda = 3"
+const limparHtml = (h) => String(h || "")
+    .replace(/<script[\s\S]*?<\/script>/gi, "").replace(/<(iframe|object|embed)[\s\S]*?>/gi, "")
+    .replace(/<[a-z][^>]*>/gi, (tag) => tag.replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/(href|src)\s*=\s*(["']?)\s*javascript:[^"'\s>]*\2/gi, ""))
+    .replace(/\[sound:[^\]]*\]/g, "");
+const decod = (s) => { try {
+    return decodeURIComponent(s);
+}
+catch {
+    return s;
+} };
+const entidades = (s) => String(s).replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+// Limpeza pelo próprio navegador (DOMParser, sem executar nada): tira scripts, quadros, formulários, atributos on* e
+// endereços javascript:. Baralhos baixados da internet podem trazer scripts nos modelos; aqui eles não rodam.
+// As imagens saem sem src (o nome do arquivo vai para data-nome), para não pedir o arquivo ao servidor do app.
+function prepararHtml(html) {
+    if (typeof DOMParser === "undefined")
+        return limparHtml(html);
+    const doc = new DOMParser().parseFromString("<!doctype html><body>" + String(html || "") + "</body>", "text/html");
+    doc.body.querySelectorAll("script,iframe,frame,frameset,object,embed,base,meta,link,form,input,button,textarea,select,noscript,template")
+        .forEach((e) => e.remove());
+    doc.body.querySelectorAll("*").forEach((e) => {
+        [...e.attributes].forEach((a) => {
+            const n = a.name.toLowerCase(), v = a.value.replace(/[\u0000-\u0020]/g, "").toLowerCase();
+            if (n.startsWith("on") || n === "srcdoc" || n === "srcset" || (/^(javascript|vbscript|data:text)/.test(v) && /(href|src|action|background|poster|data)$/.test(n)))
+                e.removeAttribute(a.name);
+        });
+        if (e.tagName === "IMG" && e.hasAttribute("src")) {
+            e.setAttribute("data-nome", e.getAttribute("src"));
+            e.removeAttribute("src");
+        }
+        if (e.tagName === "A") {
+            e.setAttribute("target", "_blank");
+            e.setAttribute("rel", "noopener noreferrer");
+        }
+    });
+    return doc.body.innerHTML;
+}
+const semHtml = (h) => String(h || "").replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim();
+// campo vazio como o Anki entende: só espaços, <br> e <div> (uma imagem sozinha conta como conteúdo)
+const campoVazio = (h) => !String(h || "").replace(/<\/?(br|div)\s*\/?>|&nbsp;|\s/gi, "");
+const tem = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const RX_OMISSAO = /\{\{c(\d+)::([\s\S]*?)(?:::([^}]*?))?\}\}/g;
+// números das omissões de um texto ({{c1::...}}, {{c2::...}})
+const numerosOmissao = (t) => { const s = new Set(); String(t || "").replace(RX_OMISSAO, (_, n) => { s.add(Number(n)); return ""; }); return [...s].sort((a, b) => a - b); };
+function renderOmissao(t, alvo, lado) {
+    return String(t || "").replace(RX_OMISSAO, (_, n, txt, dica) => Number(n) !== alvo ? txt
+        : lado === "frente" ? `<span class="cloze">[${dica ? dica : "…"}]</span>` : `<span class="cloze">${txt}</span>`);
+}
+// {{Campo}}, {{#Campo}}…{{/Campo}}, {{^Campo}}…{{/Campo}}, filtros (cloze:, text:, hint:, type:) e {{FrontSide}}
+function preencherModelo(tmpl, campos, extras, alvo, lado) {
+    let t = String(tmpl || "");
+    for (let i = 0; i < 20; i++) { // seções (inclusive aninhadas), de dentro para fora
+        const antes = t;
+        t = t.replace(/\{\{([#^])\s*([^}]+?)\s*\}\}((?:(?!\{\{[#^])[\s\S])*?)\{\{\/\s*\2\s*\}\}/g, (_, tipo, nome, dentro) => {
+            const v = tem(campos, nome) ? campos[nome] : tem(extras, nome) ? String(extras[nome] || "") : "";
+            return (tipo === "#") === !campoVazio(v) ? dentro : "";
+        });
+        if (t === antes)
+            break;
+    }
+    return t.replace(/\{\{\s*([^}#^/][^}]*?)\s*\}\}/g, (_, expr) => {
+        const partes = expr.split(":").map((x) => x.trim()), nome = partes.pop(), filtros = partes;
+        let v = tem(extras, nome) ? extras[nome] : tem(campos, nome) ? campos[nome] : "";
+        if (filtros.includes("type"))
+            return "";
+        if (filtros.includes("cloze"))
+            v = renderOmissao(v, alvo, lado);
+        if (filtros.includes("text"))
+            v = semHtml(v);
+        if (filtros.includes("hint") && !campoVazio(v))
+            v = `<details><summary>Dica</summary>${v}</details>`;
+        return v == null ? "" : String(v);
+    });
+}
+// oclusão de imagem do Anki: {{c1::image-occlusion:rect:left=.1:top=.2:width=.3:height=.1:oi=1}}
+function formasOclusao(t) {
+    const out = [];
+    String(t || "").replace(/\{\{c(\d+)::image-occlusion:([a-z]+)((?::[^:}]+)*)\}\}/gi, (_, n, forma, resto) => {
+        const p = {};
+        resto.split(":").filter(Boolean).forEach((kv) => { const i = kv.indexOf("="); if (i > 0)
+            p[kv.slice(0, i)] = kv.slice(i + 1); });
+        out.push({ n: Number(n), forma: forma.toLowerCase(), p });
+        return "";
+    });
+    return out;
+}
+const ehOclusao = (modelo) => !!modelo && modelo.modelos.some((m) => /image-occlusion/.test(m.frente + m.verso));
+// cartões (ords) que uma nota gera
+// Omissão: um cartão por número presente no texto (apagar o {{c2::}} apaga o cartão 2). Normal: os modelos com
+// frente não vazia, mais os que vieram do Anki (o Anki mantém o cartão mesmo que a frente fique vazia).
+function ordsDaNota(nota, modelo) {
+    if (!modelo)
+        return [];
+    const base = nota.base ? Object.keys(nota.base).map(Number) : [];
+    if (modelo.tipo === 1) {
+        const nums = new Set();
+        nota.campos.forEach((c) => { numerosOmissao(c).forEach((n) => nums.add(n)); formasOclusao(c).forEach((f) => nums.add(f.n)); });
+        const l = [...nums].map((n) => n - 1);
+        return (l.length ? l : base).sort((a, b) => a - b);
+    }
+    const campos = Object.fromEntries(modelo.campos.map((n, k) => [n, nota.campos[k] || ""]));
+    const calc = modelo.modelos.map((m, i) => i).filter((i) => {
+        if (base.includes(i))
+            return false;
+        return !campoVazio(semHtml(preencherModelo(modelo.modelos[i].frente, campos, {}, 1, "frente").replace(/<img/gi, "x<img")));
+    });
+    return [...base.filter((o) => o < modelo.modelos.length), ...calc].sort((a, b) => a - b);
+}
+// html (ou oclusão) de um lado do cartão
+function renderCartao(nota, modelo, ord, lado) {
+    if (!modelo)
+        return { html: nota.campos.join("<br>") };
+    const campos = Object.fromEntries(modelo.campos.map((n, k) => [n, nota.campos[k] || ""]));
+    const partes = String(nota.baralho || "").split("::");
+    const extras = { Tags: (nota.tags || []).join(" "), Deck: nota.baralho || "", Subdeck: partes[partes.length - 1] || "",
+        Card: (modelo.modelos[modelo.tipo === 1 ? 0 : ord] || {}).nome || "", Type: modelo.nome };
+    const alvo = ord + 1, m = modelo.modelos[modelo.tipo === 1 ? 0 : ord] || modelo.modelos[0];
+    if (ehOclusao(modelo)) {
+        const formas = nota.campos.flatMap(formasOclusao);
+        const imgCampo = nota.campos.find((c) => /<img/i.test(c)) || "";
+        const src = (imgCampo.match(/src=["']?([^"'>\s]+)/i) || [])[1] || "";
+        const textos = modelo.campos.map((n, k) => [n, nota.campos[k]]).filter(([, v]) => v && !/<img|image-occlusion/i.test(v));
+        return { oclusao: { src: decod(src), formas, alvo, lado }, html: lado === "verso" ? textos.map(([, v]) => v).join("<br>") : textos.slice(0, 1).map(([, v]) => v).join("") };
+    }
+    const frente = limparHtml(preencherModelo(m.frente, campos, extras, alvo, "frente"));
+    if (lado === "frente")
+        return { html: frente };
+    return { html: limparHtml(preencherModelo(m.verso, campos, { ...extras, FrontSide: frente }, alvo, "verso")) };
+}
+const imagensDoHtml = (h) => { const out = []; String(h || "").replace(/<img[^>]*?\ssrc=["']?([^"'>\s]+)/gi, (_, s) => { out.push(decod(entidades(s))); return ""; }); return out; };
+const fmtTam = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1).replace(".", ",")} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+/* ---------- imagens: compressão no aparelho ---------- */
+const TIPOS_IMG = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", bmp: "image/bmp" };
+const tipoPeloNome = (n) => TIPOS_IMG[String(n).split(".").pop().toLowerCase()] || "application/octet-stream";
+async function comprimirImagem(blob) {
+    const tipo = blob.type || "";
+    if (/svg|gif/.test(tipo) && blob.size < 900e3)
+        return blob;
+    if (!/^image\//.test(tipo))
+        return blob;
+    let bmp;
+    try {
+        bmp = await createImageBitmap(blob);
+    }
+    catch {
+        return blob;
+    }
+    const lado = Math.max(bmp.width, bmp.height), escala = Math.min(1, 1600 / lado);
+    if (escala === 1 && blob.size < 300e3) {
+        bmp.close && bmp.close();
+        return blob;
+    }
+    const w = Math.max(1, Math.round(bmp.width * escala)), h = Math.max(1, Math.round(bmp.height * escala));
+    const cv = document.createElement("canvas");
+    cv.width = w;
+    cv.height = h;
+    cv.getContext("2d").drawImage(bmp, 0, 0, w, h);
+    bmp.close && bmp.close();
+    const out = await new Promise((ok) => cv.toBlob(ok, "image/webp", 0.82));
+    return out && out.size < blob.size ? out : blob;
+}
+/* ---------- estado em memória ---------- */
+const Cartoes = {
+    pronto: false, versao: 0, ctx: null,
+    notas: new Map(), modelos: new Map(), revisoes: new Map(), // revisoes: docId -> { revId: [cartaoId, ts, nota, ms] }
+    porCartao: new Map(), estados: new Map(), nucleos: new Map(), urls: new Map(), _ouvintes: new Set(), _desfazer: [], _sujos: new Set(),
+    on(fn) { this._ouvintes.add(fn); return () => this._ouvintes.delete(fn); },
+    _emit() { this.versao++; this._em = Date.now(); this._ouvintes.forEach((f) => f(this.versao)); },
+    vNotas: 0,
+    _notasMudaram(avisar = true) { this.vNotas++; if (avisar)
+        this._emit(); },
+    aparelho: () => idAparelho(),
+    // configuração que entra no agendamento (retenção, data da prova, internato e escala): mudou, recalcula tudo
+    definirContexto(cfg, escala) {
+        const cc = cfgCartoes(cfg), esc = escala || {};
+        const chaveCfg = estavel([cc.retencao, cfg.dataProva, cfg.internato, cfg.pontosSemana, cfg.minPorPonto]);
+        const c0 = this.ctx;
+        if (c0 && c0.chaveCfg === chaveCfg) {
+            c0.cfg = cfg;
+            if (c0.escala === esc)
+                return;
+            // só a escala mudou (um dia marcado): refaz apenas os cartões cuja data foi sorteada entre os dias alterados
+            const dias = new Set();
+            new Set([...Object.keys(c0.escala), ...Object.keys(esc)]).forEach((k) => {
+                if (c0.escala[k] === esc[k])
+                    return;
+                if (k.length === 7) {
+                    const n0 = numDeData(k + "-01");
+                    for (let i = 0; i < 31; i++)
+                        if (dataDeNum(n0 + i).startsWith(k))
+                            dias.add(n0 + i);
+                }
+                else {
+                    const n = numDeData(k);
+                    dias.add(n);
+                    dias.add(n + 1);
+                } // o dia seguinte a um plantão noturno é pós-plantão
+            });
+            c0.escala = esc;
+            c0.chave = chaveCfg + estavel(esc);
+            if (!dias.size)
+                return;
+            dias.forEach((n) => c0.capMemo.delete(n));
+            this.estados.forEach((e, id) => { if (e.janela && [...dias].some((n) => n >= e.janela[0] && n <= e.janela[1]))
+                this.estados.delete(id); });
+            if (this.pronto)
+                this._emit();
+            return;
+        }
+        this.ctx = { cfg, escala: esc, blocosInt: blocosInternato(cfg), capMemo: new Map(), chaveCfg, chave: chaveCfg + estavel(esc) };
+        this.estados = new Map();
+        if (this.pronto)
+            this._emit();
+    },
+    async iniciar() {
+        if (this._iniciando)
+            return this._iniciando;
+        this._iniciando = (async () => {
+            try {
+                const [notas, modelos, revisoes, nucleos] = await Promise.all(["notas", "modelos", "revisoes", "estados"].map((l) => BancoCartoes.todos(l)));
+                notas.forEach(([k, v]) => this.notas.set(k, v));
+                modelos.forEach(([k, v]) => this.modelos.set(k, v));
+                revisoes.forEach(([k, v]) => this.revisoes.set(k, v));
+                nucleos.forEach(([k, v]) => { if (v && v.antes)
+                    this.nucleos.set(k, { ...v, antes: doGravado(v.antes) }); });
+            }
+            catch (e) {
+                this.erro = "Armazenamento do aparelho indisponível: " + (e && e.message);
+            }
+            Object.values(MODELOS_APP).forEach((m) => { if (!this.modelos.has(m.id))
+                this.modelos.set(m.id, m); });
+            this._indexar();
+            this.pronto = true;
+            this._notasMudaram();
+            CartoesSync.talvezLigar();
+        })();
+        return this._iniciando;
+    },
+    // revisões por cartão, em ordem de horário
+    _indexar() {
+        const p = new Map();
+        this.revisoes.forEach((doc) => Object.entries(doc || {}).forEach(([rid, r]) => {
+            if (!Array.isArray(r))
+                return;
+            const l = p.get(r[0]) || [];
+            l.push([r[1], r[2], rid, r[3] || 0]);
+            p.set(r[0], l);
+        }));
+        p.forEach((l) => l.sort((a, b) => a[0] - b[0] || (a[2] < b[2] ? -1 : 1)));
+        this.porCartao = p;
+        this.estados = new Map();
+    },
+    // todos os cartões existentes: [{ id, nota, ord, modelo }]
+    cartoes() {
+        if (this._listaVer === this.vNotas && this._lista)
+            return this._lista;
+        const out = [];
+        this.notas.forEach((n) => {
+            if (n.apagada)
+                return;
+            const m = this.modelos.get(n.modelo);
+            ordsDaNota(n, m).forEach((o) => out.push({ id: n.id + ":" + o, nota: n, ord: o, modelo: m }));
+        });
+        this._lista = out;
+        this._listaVer = this.vNotas;
+        return out;
+    },
+    // Estado de memória refeito a partir do estado importado e das revisões, em ordem de horário. Só o vencimento
+    // da última resposta depende da configuração (retenção, prova, escala): a estabilidade e a dificuldade dependem
+    // só das datas das respostas. Por isso o "núcleo" (estado antes da última resposta) fica guardado no aparelho e
+    // uma mudança de configuração refaz apenas um passo por cartão.
+    nucleo(c) {
+        const b0 = c.nota.base && c.nota.base[c.ord], desde = b0 && b0.state !== FSRSLIB.State.New && b0.last_review ? Number(b0.last_review) : 0;
+        // respostas anteriores ao estado importado já estão nele (reimportação do Anki): não contam de novo
+        const revs = (this.porCartao.get(c.id) || []).filter((r) => r[1] >= 1 && r[1] <= 4 && r[0] > desde);
+        const ult = revs.length ? revs[revs.length - 1] : null, assinatura = revs.length + ":" + (ult ? ult[0] + ":" + ult[1] : 0);
+        const memo = this.nucleos.get(c.id);
+        if (memo && memo.assinatura === assinatura && memo.base === c.nota.atualizadaEm)
+            return memo;
+        const b = c.nota.base && c.nota.base[c.ord], ag = agendador(0.9, 36500, false);
+        let card = b ? doGravado(b) : cartaoVazio(c.nota.criadaEm || 0);
+        for (let i = 0; i < revs.length - 1; i++)
+            card = ag.next(card, new Date(revs[i][0]), revs[i][1]).card;
+        const n = { assinatura, base: c.nota.atualizadaEm, antes: card, ultimo: ult ? [ult[0], ult[1]] : null };
+        this.nucleos.set(c.id, n);
+        this._sujos.add(c.id);
+        this._agendarGravacao();
+        return n;
+    },
+    estado(c) {
+        const n = this.nucleo(c), memo = this.estados.get(c.id);
+        if (memo && memo.n === n)
+            return memo;
+        const b = c.nota.base && c.nota.base[c.ord];
+        if (this.ctx)
+            this.ctx.janela = null;
+        const card = n.ultimo ? aplicarResposta(n.antes, n.ultimo[0], n.ultimo[1], this.ctx, c.id) : n.antes;
+        const e = { card, n, suspenso: !!(b && b.suspenso), janela: this.ctx ? this.ctx.janela : null };
+        this.estados.set(c.id, e);
+        return e;
+    },
+    _agendarGravacao() {
+        if (this._tGravar)
+            return;
+        this._tGravar = setTimeout(async () => {
+            this._tGravar = null;
+            const ids = [...this._sujos];
+            this._sujos.clear();
+            const pares = ids.map((id) => { const n = this.nucleos.get(id); return [id, n ? { ...n, antes: paraGravar(n.antes) } : undefined]; });
+            try {
+                await BancoCartoes.gravar("estados", pares);
+            }
+            catch { /* só acelera a próxima abertura */ }
+        }, 3000);
+    },
+    /* contagens para o plano, a aba Cartões e a reserva de tempo de cada dia */
+    resumo(agora = Date.now(), filtro = null) {
+        const fim = fimDoDia(agora), hojeD = diaDeEstudo(agora), cc = cfgCartoes(this.ctx && this.ctx.cfg);
+        const r = { vencidos: 0, aprendendo: 0, novos: 0, novosHoje: 0, total: 0, porBaralho: new Map(), feitosHoje: 0 };
+        const novosFeitos = this.novosIntroduzidos(hojeD);
+        this.cartoes().forEach((c) => {
+            if (filtro && !filtro(c))
+                return;
+            const e = this.estado(c);
+            if (e.suspenso)
+                return;
+            const st = e.card.state, b = c.nota.baralho || "Sem baralho";
+            const pb = r.porBaralho.get(b) || { vencidos: 0, novos: 0, total: 0 };
+            pb.total++;
+            r.total++;
+            if (st === FSRSLIB.State.New) {
+                r.novos++;
+                pb.novos++;
+            }
+            else if (e.card.due.getTime() < fim) {
+                r.vencidos++;
+                pb.vencidos++;
+                if (st !== FSRSLIB.State.Review)
+                    r.aprendendo++;
+            }
+            r.porBaralho.set(b, pb);
+        });
+        r.novosHoje = Math.max(0, Math.min(r.novos, cc.novosPorDia - novosFeitos));
+        this.revisoesDoDia(hojeD).forEach(() => r.feitosHoje++);
+        return r;
+    },
+    revisoesDoDia(dia) {
+        const out = [];
+        this.revisoes.forEach((doc, k) => { if (k.endsWith("_" + dia))
+            Object.entries(doc || {}).forEach(([rid, r]) => Array.isArray(r) && out.push([rid, ...r])); });
+        return out;
+    },
+    // cartões novos que receberam a primeira resposta hoje (limite diário de novos)
+    novosIntroduzidos(dia) {
+        const ini = inicioDoDia(dia);
+        let n = 0;
+        this.porCartao.forEach((l, id) => {
+            if (l.length && l[0][0] >= ini && l[0][0] < ini + 86400e3) {
+                const [nid, ord] = id.split(":");
+                const nota = this.notas.get(nid);
+                if (nota && !(nota.base && nota.base[ord] && nota.base[ord].state !== FSRSLIB.State.New))
+                    n++;
+            }
+        });
+        return n;
+    },
+    // tempo médio por cartão (últimas 500 respostas; 10 s até haver histórico)
+    segundosPorCartao() {
+        const d = [];
+        this.revisoes.forEach((doc) => Object.values(doc || {}).forEach((r) => { if (Array.isArray(r) && r[3] > 0 && r[3] < 120e3)
+            d.push([r[1], r[3]]); }));
+        if (d.length < 20)
+            return cfgCartoes(this.ctx && this.ctx.cfg).segundosPorCartao;
+        const ult = d.sort((a, b) => b[0] - a[0]).slice(0, 500);
+        return Math.max(4, Math.round(ult.reduce((a, x) => a + x[1], 0) / ult.length / 1000));
+    },
+    // minutos de flashcards previstos para cada dia: vencidos daquele dia (hoje inclui o que já foi feito hoje) + novos
+    previsaoMinutos(diaIni, nDias, filtro = null) {
+        const seg = this.segundosPorCartao(), cc = cfgCartoes(this.ctx && this.ctx.cfg), cont = {};
+        const ini = inicioDoDia(diaIni), fim = ini + nDias * 86400e3;
+        let novos = 0;
+        this.cartoes().forEach((c) => {
+            if (filtro && !filtro(c))
+                return;
+            const e = this.estado(c);
+            if (e.suspenso)
+                return;
+            if (e.card.state === FSRSLIB.State.New) {
+                novos++;
+                return;
+            }
+            const revs = this.porCartao.get(c.id) || [];
+            // revisado hoje: conta no dia de hoje (para a reserva não mudar a cada resposta)
+            const deHoje = revs.some(([ts]) => ts >= ini && ts < ini + 86400e3);
+            const t = deHoje ? ini : Math.max(e.card.due.getTime(), ini);
+            if (t >= fim)
+                return;
+            const d = diaDeEstudo(Math.max(t, ini) + 1);
+            cont[d] = (cont[d] || 0) + 1;
+        });
+        // novos: até o limite do dia (hoje, descontando os já começados), enquanto houver; cada novo rende ~3 respostas
+        const out = {};
+        let resta = novos;
+        for (let i = 0; i < nDias; i++) {
+            const d = addDays(diaIni, i), lim = i === 0 ? Math.max(0, cc.novosPorDia - this.novosIntroduzidos(diaIni)) : cc.novosPorDia;
+            const nv = Math.min(resta, lim);
+            resta -= nv;
+            const n = (cont[d] || 0) + nv * 3;
+            if (n)
+                out[d] = Math.round((n * seg) / 60);
+        }
+        return out;
+    },
+    // por aula do cronograma (ankiMapa: aula → baralhos), no mesmo formato da leitura do Anki
+    porAula(mapa, segAtual) {
+        const inicio = inicioDoDia(segAtual), agora = Date.now(), fim = fimDoDia(agora), out = {}, em = this._em || agora;
+        const aulasDe = new Map();
+        Object.entries(mapa || {}).forEach(([aula, decks]) => (decks || []).forEach((d) => { (aulasDe.get(d) || aulasDe.set(d, []).get(d)).push(aula); }));
+        this.cartoes().forEach((c) => {
+            const aulas = aulasDe.get(c.nota.baralho);
+            if (!aulas)
+                return;
+            const e = this.estado(c);
+            if (e.suspenso)
+                return;
+            const revs = this.porCartao.get(c.id) || [];
+            const venc = e.card.state !== FSRSLIB.State.New && e.card.due.getTime() < fim ? 1 : 0;
+            const rev = revs.filter(([ts]) => ts >= inicio).length;
+            aulas.forEach((a) => { const o = out[a] || (out[a] = { total: 0, pend: 0, rev: 0, em, app: true }); o.total++; o.pend += venc; o.rev += rev; });
+        });
+        return out;
+    },
+    // fila de estudo: aprendendo (vencidos até daqui a 20 min), revisões do dia e novos até o limite
+    fila(filtro, agora = Date.now()) {
+        const fim = fimDoDia(agora), aprend = [], revs = [], novos = [], cc = cfgCartoes(this.ctx && this.ctx.cfg);
+        this.cartoes().forEach((c) => {
+            if (filtro && !filtro(c))
+                return;
+            const e = this.estado(c);
+            if (e.suspenso)
+                return;
+            const st = e.card.state, due = e.card.due.getTime();
+            if (st === FSRSLIB.State.New)
+                novos.push(c);
+            else if (st === FSRSLIB.State.Review) {
+                if (due < fim)
+                    revs.push([due, c]);
+            }
+            else if (due < agora + 20 * 60e3)
+                aprend.push([due, c]);
+            else if (due < fim)
+                aprend.push([due, c]);
+        });
+        const limiteNovos = Math.max(0, cc.novosPorDia - this.novosIntroduzidos(diaDeEstudo(agora)));
+        novos.sort((a, b) => (a.nota.posicao ?? 0) - (b.nota.posicao ?? 0) || (a.nota.criadaEm || 0) - (b.nota.criadaEm || 0) || a.ord - b.ord);
+        return { aprendendo: aprend.sort((a, b) => a[0] - b[0]).map((x) => x[1]), revisoes: revs.sort((a, b) => a[0] - b[0]).map((x) => x[1]),
+            novos: novos.slice(0, limiteNovos) };
+    },
+    previa(c, agora = Date.now()) {
+        const e = this.estado(c), out = {};
+        NOTAS_RESPOSTA.forEach(([n]) => { out[n] = aplicarResposta(e.card, agora, n, this.ctx, c.id).due.getTime() - agora; });
+        return out;
+    },
+    /* ---------- alterações ---------- */
+    async responder(c, nota, ms) {
+        const ts = Date.now(), dia = diaDeEstudo(ts), docId = this.aparelho() + "_" + dia, rid = novoId("r");
+        const doc = { ...(this.revisoes.get(docId) || {}), [rid]: [c.id, ts, nota, Math.round(ms || 0)] };
+        this.revisoes.set(docId, doc);
+        const l = this.porCartao.get(c.id) || [];
+        l.push([ts, nota, rid, Math.round(ms || 0)]);
+        this.porCartao.set(c.id, l);
+        this._desfazer.push({ docId, rid, cartao: c.id });
+        if (this._desfazer.length > 20)
+            this._desfazer.shift();
+        this._emit();
+        await BancoCartoes.gravar("revisoes", [[docId, doc]]).catch(() => { });
+        CartoesSync.gravarRevisao(docId, rid, doc[rid]);
+    },
+    async desfazer() {
+        const u = this._desfazer.pop();
+        if (!u)
+            return null;
+        const doc = { ...(this.revisoes.get(u.docId) || {}) };
+        delete doc[u.rid];
+        this.revisoes.set(u.docId, doc);
+        const l = (this.porCartao.get(u.cartao) || []).filter((x) => x[2] !== u.rid);
+        this.porCartao.set(u.cartao, l);
+        this._emit();
+        await BancoCartoes.gravar("revisoes", [[u.docId, doc]]).catch(() => { });
+        CartoesSync.gravarRevisao(u.docId, u.rid, null);
+        return u.cartao;
+    },
+    podeDesfazer() { return this._desfazer.length > 0; },
+    // manterData: a nota guarda o horário de edição que já tinha (restauração de backup), para não passar à frente
+    // de uma edição mais nova feita em outro aparelho
+    async salvarNotas(lista, sincronizar = true, avisar = true, manterData = false) {
+        const agora = Date.now();
+        const notas = lista.map((n) => ({ ...n, atualizadaEm: n.atualizadaEm && (!sincronizar || manterData) ? n.atualizadaEm : agora }));
+        notas.forEach((n) => this.notas.set(n.id, n));
+        this._notasMudaram(avisar);
+        await BancoCartoes.gravar("notas", notas.map((n) => [n.id, n]));
+        if (sincronizar)
+            CartoesSync.gravarNotas(notas);
+    },
+    async salvarModelos(lista, sincronizar = true) {
+        lista.forEach((m) => this.modelos.set(m.id, m));
+        this._notasMudaram();
+        await BancoCartoes.gravar("modelos", lista.map((m) => [m.id, m]));
+        if (sincronizar)
+            CartoesSync.gravarModelos(lista);
+    },
+    async suspender(c, v) {
+        const n = this.notas.get(c.nota.id);
+        if (!n)
+            return;
+        const base = { ...(n.base || {}) }, b = base[c.ord] ? { ...base[c.ord] } : paraGravar(cartaoVazio(n.criadaEm || 0));
+        b.suspenso = !!v;
+        base[c.ord] = b;
+        // a base passa a existir para todos os cartões da nota (senão os outros sumiriam ao criar a base de um só)
+        ordsDaNota(n, this.modelos.get(n.modelo)).forEach((o) => { if (!base[o])
+            base[o] = paraGravar(cartaoVazio(n.criadaEm || 0)); });
+        await this.salvarNotas([{ ...n, base }]);
+    },
+    async guardarMidia(nome, blob, sincronizar = true) {
+        await BancoCartoes.gravar("midia", [[nome, { tipo: blob.type || tipoPeloNome(nome), blob, tam: blob.size }]]);
+        if (this.urls.has(nome)) {
+            URL.revokeObjectURL(this.urls.get(nome));
+            this.urls.delete(nome);
+        }
+        if (sincronizar)
+            CartoesSync.gravarMidia(nome);
+    },
+    // nome livre para uma imagem nova: mantém o nome original; se já existir outra com o mesmo nome, numera
+    async nomeLivre(nome) {
+        const limpo = String(nome || "imagem").replace(/[\\/:*?"<>|]/g, "_");
+        if (!(await BancoCartoes.ler("midia", limpo)))
+            return limpo;
+        const i = limpo.lastIndexOf("."), raiz = i > 0 ? limpo.slice(0, i) : limpo, ext = i > 0 ? limpo.slice(i) : "";
+        for (let k = 2;; k++) {
+            const n = `${raiz}-${k}${ext}`;
+            if (!(await BancoCartoes.ler("midia", n)))
+                return n;
+        }
+    },
+    async urlMidia(nome) {
+        if (this.urls.has(nome))
+            return this.urls.get(nome);
+        let m = await BancoCartoes.ler("midia", nome).catch(() => null);
+        if (!m) {
+            const b = await CartoesSync.baixarMidia(nome);
+            if (b) {
+                await this.guardarMidia(nome, b, false);
+                m = { blob: b };
+            }
+        }
+        if (!m)
+            return null;
+        const u = URL.createObjectURL(m.blob);
+        this.urls.set(nome, u);
+        return u;
+    },
+    // Restaura o arquivo de "Exportar cartões": tipos de nota, notas (a do arquivo entra se for mais nova ou se não
+    // existir aqui) e revisões (união por documento; nada se perde). O que mudou vai para a nuvem.
+    async restaurar(d) {
+        if (!d || !Array.isArray(d.notas) || typeof d.revisoes !== "object")
+            throw new Error("o arquivo não é um backup de cartões");
+        const modelos = (d.modelos || []).filter((m) => m && m.id && !MODELOS_APP[m.id] && Array.isArray(m.modelos));
+        if (modelos.length)
+            await this.salvarModelos(modelos);
+        const notas = d.notas.filter((n) => n && n.id && Array.isArray(n.campos)
+            && (!this.notas.has(n.id) || (n.atualizadaEm || 0) > (this.notas.get(n.id).atualizadaEm || 0)));
+        for (let i = 0; i < notas.length; i += 500)
+            await this.salvarNotas(notas.slice(i, i + 500), true, false, true);
+        const pares = [];
+        Object.entries(d.revisoes || {}).forEach(([docId, revs]) => {
+            if (!revs || typeof revs !== "object")
+                return;
+            const atual = this.revisoes.get(docId) || {}, uniao = { ...revs, ...atual };
+            if (!igual(uniao, atual)) {
+                this.revisoes.set(docId, uniao);
+                pares.push([docId, uniao]);
+            }
+        });
+        await BancoCartoes.gravar("revisoes", pares);
+        this._indexar();
+        this._notasMudaram();
+        pares.forEach(([docId, revs]) => CartoesSync._gravar("revisoes", [docId], (F) => F.setDoc(CartoesSync._doc("cartoes_revisoes", docId), { revs: paraNuvemJSON(revs), atualizadoEm: F.serverTimestamp() }, { merge: true })));
+        return { notas: notas.length, modelos: modelos.length, revisoes: pares.reduce((a, [, r]) => a + Object.keys(r).length, 0) };
+    },
+    // dados vindos da nuvem
+    async mesclarNotas(obj) {
+        const novas = [], reenviar = [];
+        Object.values(obj || {}).forEach((n) => {
+            if (!n || !n.id)
+                return;
+            const a = this.notas.get(n.id);
+            if (!a || (n.atualizadaEm || 0) > (a.atualizadaEm || 0))
+                novas.push(n);
+            // a nuvem ficou com uma versão mais antiga (gravação atrasada de outro aparelho): a daqui volta para lá
+            else if ((a.atualizadaEm || 0) > (n.atualizadaEm || 0))
+                reenviar.push(a);
+        });
+        if (reenviar.length)
+            CartoesSync.gravarNotas(reenviar);
+        if (!novas.length)
+            return;
+        novas.forEach((n) => this.notas.set(n.id, n));
+        this._notasMudaram();
+        await BancoCartoes.gravar("notas", novas.map((n) => [n.id, n])).catch(() => { });
+        CartoesSync.baixarFaltantes();
+    },
+    async mesclarModelos(obj) {
+        const l = Object.values(obj || {}).filter((m) => m && m.id && !igual(this.modelos.get(m.id), m));
+        if (!l.length)
+            return;
+        l.forEach((m) => this.modelos.set(m.id, m));
+        this._notasMudaram();
+        await BancoCartoes.gravar("modelos", l.map((m) => [m.id, m])).catch(() => { });
+    },
+    async mesclarRevisoes(docId, revs) {
+        const atual = this.revisoes.get(docId) || {};
+        // documentos deste aparelho: o que está aqui é o mais novo (a nuvem pode trazer um eco antigo), salvo se o
+        // documento não existir mais aqui (o navegador apagou os dados do app): aí vale o da nuvem
+        if (docId.startsWith(this.aparelho() + "_") && this.revisoes.has(docId))
+            return;
+        const novo = revs || {};
+        if (igual(atual, novo))
+            return;
+        // só os cartões com respostas novas ou removidas são refeitos
+        const mudou = new Set();
+        Object.entries(atual).forEach(([rid, r]) => {
+            if (!(rid in novo) && Array.isArray(r)) {
+                mudou.add(r[0]);
+                this.porCartao.set(r[0], (this.porCartao.get(r[0]) || []).filter((x) => x[2] !== rid));
+            }
+        });
+        Object.entries(novo).forEach(([rid, r]) => {
+            if (!(rid in atual) && Array.isArray(r)) {
+                mudou.add(r[0]);
+                const l = (this.porCartao.get(r[0]) || []).concat([[r[1], r[2], rid, r[3] || 0]]);
+                l.sort((a, b) => a[0] - b[0] || (a[2] < b[2] ? -1 : 1));
+                this.porCartao.set(r[0], l);
+            }
+        });
+        this.revisoes.set(docId, novo);
+        mudou.forEach((id) => this.estados.delete(id));
+        this._emit();
+        await BancoCartoes.gravar("revisoes", [[docId, novo]]).catch(() => { });
+    },
+};
+function useCartoes() {
+    const [v, setV] = useState(Cartoes.versao);
+    useEffect(() => Cartoes.on(setV), []);
+    return v;
+}
+/* ---------- sincronização dos flashcards (Firestore) ---------- */
+// liga e desliga a sincronização dos cartões junto com o login
+Sync.on(() => CartoesSync.talvezLigar());
+// o Firestore recusa valores undefined (e listas dentro de listas, que o app não usa): ida e volta em JSON
+const paraNuvemJSON = (v) => JSON.parse(JSON.stringify(v));
+// o que foi alterado sem login vai na primeira conexão; o resto já está na nuvem (não sobrescreve edições mais novas)
+const Pendentes = {
+    _k: (t) => "estudos:cartoes-pendentes:" + t,
+    ler(t) { try {
+        return new Set(JSON.parse(lsGet(this._k(t)) || "[]"));
+    }
+    catch {
+        return new Set();
+    } },
+    somar(t, ids) { const s = this.ler(t); ids.forEach((i) => s.add(i)); lsSet(this._k(t), JSON.stringify([...s])); },
+    limpar(t, ids) { const s = this.ler(t); ids.forEach((i) => s.delete(i)); lsSet(this._k(t), JSON.stringify([...s])); },
+};
+const CartoesSync = {
+    _uid: null, _unsubs: [], _fila: Promise.resolve(), status: "", _ouvintes: new Set(),
+    on(fn) { this._ouvintes.add(fn); return () => this._ouvintes.delete(fn); },
+    _set(s) { this.status = s; this._ouvintes.forEach((f) => f(s)); },
+    pronto() { return !!(Sync._fb && Sync._db && Sync.user); },
+    _col(nome) { return Sync._fb.collection(Sync._db, "usuarios", Sync.user.uid, nome); },
+    _doc(nome, id) { return Sync._fb.doc(Sync._db, "usuarios", Sync.user.uid, nome, id); },
+    talvezLigar() {
+        if (!this.pronto() || !Cartoes.pronto) {
+            this.desligar();
+            return;
+        }
+        if (this._uid === Sync.user.uid)
+            return;
+        this.desligar();
+        this._uid = Sync.user.uid;
+        const F = Sync._fb;
+        const erro = (e) => this._set("erro: " + (e.code || e.message));
+        // Notas e revisões: só os documentos atualizados depois do último visto (pelo horário do servidor), para que
+        // abrir o app não releia tudo a cada vez (o plano gratuito conta leituras por documento).
+        const ouvir = (colecao, tipo, aplicar, vazio) => {
+            const k = `estudos:cartoes-cursor-${tipo}:${this._uid}`;
+            if (vazio)
+                lsSet(k, "0"); // aparelho sem os dados (primeira vez, ou o navegador apagou): lê tudo
+            const q = F.query(this._col(colecao), F.where("atualizadoEm", ">", F.Timestamp.fromMillis(Number(lsGet(k) || 0))));
+            this._unsubs.push(F.onSnapshot(q, (snap) => {
+                let max = 0;
+                const gravacoes = [];
+                snap.docChanges().forEach((ch) => {
+                    if (ch.type === "removed")
+                        return;
+                    const d = ch.doc.data({ serverTimestamps: "estimate" }) || {};
+                    gravacoes.push(aplicar(ch.doc.id, d));
+                    if (!ch.doc.metadata.hasPendingWrites && d.atualizadoEm && d.atualizadoEm.toMillis)
+                        max = Math.max(max, d.atualizadoEm.toMillis());
+                });
+                // o cursor só avança depois que o recebido está gravado no aparelho (fechar o app no meio não perde nada);
+                // margem de 1 min: um documento gravado quase junto não fica para trás
+                Promise.all(gravacoes).then(() => { if (max)
+                    lsSet(k, String(Math.max(Number(lsGet(k) || 0), max - 60e3))); }).catch(() => { });
+            }, erro));
+        };
+        ouvir("cartoes_notas", "notas", (id, d) => Cartoes.mesclarNotas(d.notas), !Cartoes.notas.size);
+        ouvir("cartoes_revisoes", "revisoes", (id, d) => Cartoes.mesclarRevisoes(id, d.revs || {}), !Cartoes.revisoes.size);
+        this._unsubs.push(F.onSnapshot(this._doc("cartoes_meta", "modelos"), (snap) => {
+            if (snap.exists())
+                Cartoes.mesclarModelos((snap.data() || {}).modelos);
+        }, erro));
+        this.baixarFaltantes();
+        this._set("ligado");
+        this.enviarPendentes();
+    },
+    desligar() { this._unsubs.forEach((u) => { try {
+        u();
+    }
+    catch { } }); this._unsubs = []; this._uid = null; },
+    _enfileirar(fn) { this._fila = this._fila.then(fn).catch((e) => this._set("erro: " + (e.code || e.message))); return this._fila; },
+    // Fica marcado como pendente até o servidor confirmar: sem login, sem conexão, cota do dia esgotada ou app fechado
+    // no meio do envio, a gravação é refeita na próxima conexão (todas podem ser repetidas sem efeito colateral).
+    // o status mostra erro enquanto alguma gravação continuar falhando (uma que dá certo não esconde a outra)
+    _falhas: new Map(),
+    _gravar(tipo, ids, fn) {
+        Pendentes.somar(tipo, ids);
+        if (!this.pronto())
+            return Promise.resolve();
+        const chave = tipo + ":" + ids.slice(0, 3).join(",");
+        return this._enfileirar(async () => {
+            try {
+                await fn(Sync._fb);
+                Pendentes.limpar(tipo, ids);
+                if (this._falhas.delete(chave))
+                    this._set(this._falhas.size ? "erro: " + [...this._falhas.values()][0] : "ligado");
+            }
+            catch (e) {
+                Pendentes.somar(tipo, ids);
+                this._falhas.set(chave, e.code || e.message);
+                throw e;
+            }
+        });
+    },
+    // o que foi gravado sem login vai quando a conexão existir: as revisões deste aparelho (documentos só dele) e as
+    // notas, tipos de nota e imagens alterados nesse período
+    async enviarPendentes() {
+        const ms = Pendentes.ler("modelos"), ns = Pendentes.ler("notas"), rs = Pendentes.ler("revisoes"), im = Pendentes.ler("midia");
+        const sumiu = (tipo, ids, existe) => Pendentes.limpar(tipo, [...ids].filter((i) => !existe(i)));
+        sumiu("modelos", ms, (i) => Cartoes.modelos.has(i));
+        sumiu("notas", ns, (i) => Cartoes.notas.has(i));
+        sumiu("revisoes", rs, (i) => Cartoes.revisoes.has(i));
+        if (ms.size)
+            this.gravarModelos([...ms].map((id) => Cartoes.modelos.get(id)).filter(Boolean));
+        if (ns.size)
+            this.gravarNotas([...ns].map((id) => Cartoes.notas.get(id)).filter(Boolean));
+        rs.forEach((docId) => {
+            const revs = Cartoes.revisoes.get(docId);
+            if (revs)
+                this._gravar("revisoes", [docId], (F) => F.setDoc(this._doc("cartoes_revisoes", docId), { revs: paraNuvemJSON(revs), atualizadoEm: F.serverTimestamp() }, { merge: true }));
+        });
+        im.forEach((nome) => this.gravarMidia(nome));
+        await this._fila;
+    },
+    // cada lote é uma gravação independente: um lote com problema não segura os outros
+    gravarNotas(notas) {
+        if (!notas.length)
+            return Promise.resolve();
+        const porLote = new Map();
+        notas.forEach((n) => { const l = loteDaNota(n.id); (porLote.get(l) || porLote.set(l, []).get(l)).push(n); });
+        const tamanhos = new Map();
+        Cartoes.notas.forEach((n) => { const l = loteDaNota(n.id); if (porLote.has(l))
+            tamanhos.set(l, (tamanhos.get(l) || 0) + JSON.stringify(n).length); });
+        return Promise.all([...porLote].map(([lote, l]) => this._gravar("notas", l.map((n) => n.id), async (F) => {
+            const tam = tamanhos.get(lote) || 0;
+            if (tam > 900e3)
+                throw new Error(`lote ${lote} de notas com ${fmtTam(tam)}, acima do limite de 1 MiB do Firestore`);
+            // cada nota substituída inteira (mergeFields): um campo removido não sobrevive na nuvem
+            for (let i = 0; i < l.length; i += 400) {
+                const parte = l.slice(i, i + 400), dados = { notas: {}, atualizadoEm: F.serverTimestamp() };
+                parte.forEach((n) => { dados.notas[n.id] = paraNuvemJSON(n); });
+                await F.setDoc(this._doc("cartoes_notas", lote), dados, { mergeFields: [...parte.map((n) => new F.FieldPath("notas", n.id)), "atualizadoEm"] });
+            }
+        })));
+    },
+    gravarModelos(lista) {
+        if (!lista.length)
+            return Promise.resolve();
+        const dados = { modelos: {} };
+        lista.forEach((m) => { dados.modelos[m.id] = paraNuvemJSON(m); });
+        return this._gravar("modelos", lista.map((m) => m.id), (F) => F.setDoc(this._doc("cartoes_meta", "modelos"), dados, { mergeFields: lista.map((m) => new F.FieldPath("modelos", m.id)) }));
+    },
+    gravarRevisao(docId, rid, valor) {
+        return this._gravar("revisoes", [docId], (F) => F.setDoc(this._doc("cartoes_revisoes", docId), { revs: { [rid]: valor === null ? F.deleteField() : paraNuvemJSON(valor) }, atualizadoEm: F.serverTimestamp() }, { merge: true }));
+    },
+    // imagem em um documento (ou em partes de até ~900 KB, se for maior)
+    // a imagem é lida do aparelho na hora do envio: milhares de imagens na fila não ficam todas na memória
+    gravarMidia(nome) {
+        const id = idMidia(nome);
+        return this._gravar("midia", [nome], async (F) => {
+            const m = await BancoCartoes.ler("midia", nome);
+            if (!m)
+                return;
+            const blob = m.blob;
+            const b = new Uint8Array(await blob.arrayBuffer()), PARTE = 900 * 1024, n = Math.ceil(b.length / PARTE) || 1;
+            if (n === 1) {
+                await F.setDoc(this._doc("cartoes_midia", id), { nome, tipo: blob.type || tipoPeloNome(nome), dados: F.Bytes.fromUint8Array(b) });
+                return;
+            }
+            for (let i = 0; i < n; i++)
+                await F.setDoc(this._doc("cartoes_midia", id + "_p" + i), { dados: F.Bytes.fromUint8Array(b.subarray(i * PARTE, (i + 1) * PARTE)) });
+            await F.setDoc(this._doc("cartoes_midia", id), { nome, tipo: blob.type || tipoPeloNome(nome), partes: n });
+        });
+    },
+    // imagens citadas nas notas que ainda não estão neste aparelho (para estudar sem internet depois)
+    baixarFaltantes() {
+        clearTimeout(this._tFaltantes);
+        this._tFaltantes = setTimeout(async () => {
+            if (!this.pronto() || this._baixando)
+                return;
+            // em dados móveis ou com economia de dados ligada, as imagens vêm só quando o cartão aparece
+            const con = typeof navigator !== "undefined" && navigator.connection;
+            if (con && (con.saveData || con.type === "cellular"))
+                return;
+            this._baixando = true;
+            try {
+                const nomes = new Set();
+                Cartoes.notas.forEach((n) => { if (!n.apagada)
+                    n.campos.forEach((c) => imagensDoHtml(c).forEach((x) => nomes.add(x))); });
+                const tem = new Set(await BancoCartoes.chaves("midia").catch(() => []));
+                for (const nome of nomes) {
+                    if (tem.has(nome) || !this.pronto())
+                        continue;
+                    const b = await this.baixarMidia(nome);
+                    if (b)
+                        await Cartoes.guardarMidia(nome, b, false);
+                }
+            }
+            finally {
+                this._baixando = false;
+            }
+        }, 5000);
+    },
+    _ausentes: new Set(), // imagens que a nuvem não tem (nesta sessão): não pergunta de novo a cada exibição
+    async baixarMidia(nome) {
+        if (!this.pronto() || this._ausentes.has(nome))
+            return null;
+        const F = Sync._fb, id = idMidia(nome);
+        try {
+            const s = await F.getDoc(this._doc("cartoes_midia", id));
+            if (!s.exists()) {
+                this._ausentes.add(nome);
+                return null;
+            }
+            const d = s.data();
+            if (d.dados)
+                return new Blob([d.dados.toUint8Array()], { type: d.tipo });
+            const partes = [];
+            for (let i = 0; i < d.partes; i++) {
+                const p = await F.getDoc(this._doc("cartoes_midia", id + "_p" + i));
+                if (!p.exists())
+                    return null;
+                partes.push(p.data().dados.toUint8Array());
+            }
+            return new Blob(partes, { type: d.tipo });
+        }
+        catch {
+            return null;
+        }
+    },
+};
+/* ---------- importação da coleção do Anki (.colpkg/.apkg) ---------- */
+// protobuf mínimo: campo -> lista de valores (varint como número, bytes como Uint8Array)
+function lerProto(b) {
+    const out = {};
+    let i = 0;
+    const varint = () => { let r = 0, m = 1, x; do {
+        x = b[i++];
+        r += (x & 0x7f) * m;
+        m *= 128;
+    } while (x & 0x80); return r; };
+    while (i < b.length) {
+        const k = varint(), campo = Math.floor(k / 8), tipo = k & 7;
+        let v;
+        if (tipo === 0)
+            v = varint();
+        else if (tipo === 2) {
+            const n = varint();
+            v = b.subarray(i, i + n);
+            i += n;
+        }
+        else if (tipo === 1) {
+            v = b.subarray(i, i + 8);
+            i += 8;
+        }
+        else if (tipo === 5) {
+            v = b.subarray(i, i + 4);
+            i += 4;
+        }
+        else
+            break;
+        (out[campo] || (out[campo] = [])).push(v);
+    }
+    return out;
+}
+const texto8 = (v) => (v ? new TextDecoder().decode(v) : "");
+async function importarAnki(arquivo, progresso = (_msg) => { }) {
+    progresso("Abrindo o pacote…");
+    const { SQL, L } = await AnkiLocal.carregar();
+    const bytes = new Uint8Array(await arquivo.arrayBuffer());
+    const ehZip = bytes[0] === 0x50 && bytes[1] === 0x4b;
+    const itens = ehZip ? L.listarZip(bytes) : null;
+    const { db } = await L.abrir(SQL, { principal: ehZip ? bytes : bytes.slice() }, (b) => AnkiLocal.inflar(b));
+    const todas = (sql) => { const st = db.prepare(sql), out = []; try {
+        while (st.step())
+            out.push(st.get());
+    }
+    finally {
+        st.free();
+    } return out; };
+    try {
+        const tabelas = new Set(todas("SELECT name FROM sqlite_master WHERE type='table'").map((r) => r[0]));
+        const crt = Number(todas("SELECT crt FROM col")[0][0]) * 1000;
+        progresso("Lendo tipos de nota…");
+        const modelos = new Map();
+        if (tabelas.has("notetypes")) {
+            todas("SELECT id, name, config FROM notetypes").forEach(([id, nome, conf]) => {
+                const p = lerProto(conf || new Uint8Array());
+                modelos.set(String(id), { id: "a" + id, nome: String(nome), tipo: Number((p[1] || [0])[0]) === 1 ? 1 : 0, css: texto8((p[3] || [])[0]), campos: [], modelos: [] });
+            });
+            todas("SELECT ntid, ord, name FROM fields ORDER BY ntid, ord").forEach(([nt, ord, nome]) => { const m = modelos.get(String(nt)); if (m)
+                m.campos[ord] = String(nome); });
+            todas("SELECT ntid, ord, name, config FROM templates ORDER BY ntid, ord").forEach(([nt, ord, nome, conf]) => {
+                const m = modelos.get(String(nt)), p = lerProto(conf || new Uint8Array());
+                if (m)
+                    m.modelos[ord] = { nome: String(nome), frente: texto8((p[1] || [])[0]), verso: texto8((p[2] || [])[0]) };
+            });
+        }
+        else {
+            const js = JSON.parse(todas("SELECT models FROM col")[0][0] || "{}");
+            Object.values(js).forEach((m) => modelos.set(String(m.id), { id: "a" + m.id, nome: m.name, tipo: m.type === 1 ? 1 : 0, css: m.css || "",
+                campos: (m.flds || []).sort((a, b) => a.ord - b.ord).map((f) => f.name),
+                modelos: (m.tmpls || []).sort((a, b) => a.ord - b.ord).map((t) => ({ nome: t.name, frente: t.qfmt, verso: t.afmt })) }));
+        }
+        const baralhos = new Map(L.baralhosDaColecao({ db }).map((d) => [String(d.id), d.nome]));
+        progresso("Lendo o histórico de revisões…");
+        const revlog = new Map();
+        todas("SELECT id, cid, ease, type FROM revlog ORDER BY id").forEach(([id, cid, ease, tipo]) => {
+            if (!(ease >= 1 && ease <= 4) || tipo === 4 || tipo === 5)
+                return; // 4 e 5 = reagendamento manual
+            const l = revlog.get(String(cid)) || [];
+            l.push([Number(id), Number(ease)]);
+            revlog.set(String(cid), l);
+        });
+        progresso("Lendo notas e cartões…");
+        const notas = new Map();
+        todas("SELECT id, mid, flds, tags FROM notes").forEach(([id, mid, flds, tags]) => {
+            const m = modelos.get(String(mid));
+            notas.set(String(id), { id: "a" + id, modelo: m ? m.id : "m_basico", campos: String(flds).split("\x1f"),
+                tags: String(tags || "").trim().split(/\s+/).filter(Boolean), baralho: "", criadaEm: Number(id), atualizadaEm: 0, origem: "anki", base: {} });
+        });
+        const agora = Date.now(), semFsrs = { n: 0 };
+        const ag = agendador(0.9, 36500, false);
+        let posicao = 0;
+        todas("SELECT id, nid, did, odid, ord, type, queue, due, odue, ivl, reps, lapses, data FROM cards ORDER BY nid, ord").forEach(([id, nid, did, odid, ord, tipo, fila, due, odue, ivl, reps, lapses, data]) => {
+            const n = notas.get(String(nid));
+            if (!n)
+                return;
+            if (!n.baralho)
+                n.baralho = baralhos.get(String(Number(odid) ? odid : did)) || "Sem baralho";
+            let dados = {};
+            try {
+                dados = JSON.parse(data || "{}");
+            }
+            catch { }
+            const venc = Number(odid) && Number(odue) ? Number(odue) : Number(due);
+            const hist = revlog.get(String(id)) || [];
+            const ultima = hist.length ? hist[hist.length - 1][0] : null;
+            let card;
+            if (Number(tipo) === 0) {
+                card = paraGravar(cartaoVazio(n.criadaEm));
+                n.posicao = n.posicao ?? (Number(due) || posicao++);
+            }
+            else {
+                let s = Number(dados.s), d = Number(dados.d);
+                if (!(s > 0 && d > 0)) {
+                    // sem o FSRS ligado no Anki: o estado de memória vem do histórico de revisões, como faz o FSRS Helper
+                    semFsrs.n++;
+                    let c = cartaoVazio(hist.length ? hist[0][0] : n.criadaEm);
+                    hist.forEach(([ts, e]) => { c = ag.next(c, new Date(ts), e).card; });
+                    s = hist.length ? c.stability : Math.max(0.5, Number(ivl) || 1);
+                    d = hist.length ? c.difficulty : 5;
+                }
+                // revisão e aprendizado entre dias (fila 3): "due" em dias desde a criação da coleção (crt já está na hora
+                // da virada do dia); aprendizado do mesmo dia: segundos desde 1970
+                const emDias = Number(tipo) === 2 || Number(fila) === 3;
+                const dueMs = emDias ? crt + venc * 86400e3 : venc * 1000;
+                card = { due: dueMs, stability: s, difficulty: d, elapsed_days: 0, scheduled_days: Math.max(0, Number(ivl) || 0),
+                    learning_steps: 0, reps: Number(reps) || hist.length, lapses: Number(lapses) || 0,
+                    state: Number(tipo) === 2 ? FSRSLIB.State.Review : Number(tipo) === 3 ? FSRSLIB.State.Relearning : FSRSLIB.State.Learning,
+                    last_review: ultima || (Number(tipo) === 2 ? dueMs - Math.max(1, Number(ivl) || 1) * 86400e3 : agora) };
+            }
+            if (Number(fila) === -1)
+                card.suspenso = true;
+            n.base[Number(ord)] = card;
+        });
+        // imagens citadas nas notas
+        progresso("Lendo as imagens…");
+        const citadas = new Set();
+        notas.forEach((n) => n.campos.forEach((c) => imagensDoHtml(c).forEach((x) => citadas.add(x))));
+        // imagens fixas dos modelos (ex.: "_logo.png") e do CSS (url(...))
+        modelos.forEach((m) => {
+            m.modelos.forEach((t) => [t.frente, t.verso].forEach((h) => imagensDoHtml(h).forEach((x) => citadas.add(x))));
+            String(m.css || "").replace(/url\(\s*["']?([^"')]+)["']?\s*\)/gi, (_, x) => { if (!/^(data|https?):/i.test(x))
+                citadas.add(decod(x)); return ""; });
+        });
+        const midias = [];
+        if (itens && itens.media) {
+            let bruto = await L.extrairZip(bytes, itens.media, (b) => AnkiLocal.inflar(b)), nomes = {};
+            if (bruto[0] === 0x7b)
+                nomes = JSON.parse(new TextDecoder().decode(bruto));
+            else {
+                if (bruto[0] === 0x28 && bruto[1] === 0xb5)
+                    bruto = L.descomprimirZstd(bruto);
+                (lerProto(bruto)[1] || []).forEach((ent, i) => { const p = lerProto(ent); nomes[String(p[255] ? p[255][0] : i)] = texto8((p[1] || [])[0]); });
+            }
+            Object.entries(nomes).forEach(([arq, nome]) => { if (citadas.has(nome) && itens[arq])
+                midias.push({ arq, nome }); });
+        }
+        const lista = [...notas.values()].filter((n) => Object.keys(n.base).length);
+        lista.forEach((n) => { n.atualizadaEm = agora; });
+        return { modelos: [...modelos.values()].filter((m) => m.modelos.length), notas: lista, midias, semFsrs: semFsrs.n,
+            lerMidia: async (m) => { let b = await L.extrairZip(bytes, itens[m.arq], (x) => AnkiLocal.inflar(x)); if (b[0] === 0x28 && b[1] === 0xb5 && b[2] === 0x2f && b[3] === 0xfd)
+                b = L.descomprimirZstd(b); return b; },
+            faltando: [...citadas].filter((x) => !midias.some((m) => m.nome === x)).length };
+    }
+    finally {
+        db.close();
+    }
+}
+// grava o que foi lido; imagens comprimidas uma a uma (para não esgotar a memória do aparelho)
+async function gravarImportacao(r, progresso = (_msg) => { }) {
+    await Cartoes.salvarModelos(r.modelos);
+    for (let i = 0; i < r.notas.length; i += 500) {
+        progresso(`Gravando notas ${Math.min(i + 500, r.notas.length)} de ${r.notas.length}…`);
+        await Cartoes.salvarNotas(r.notas.slice(i, i + 500).map((n) => ({ ...n, atualizadaEm: Date.now() })), true, false);
+    }
+    Cartoes._emit();
+    let antes = 0, depois = 0;
+    for (let i = 0; i < r.midias.length; i++) {
+        if (i % 10 === 0)
+            progresso(`Comprimindo imagens ${i + 1} de ${r.midias.length}…`);
+        const m = r.midias[i];
+        try {
+            const b = await r.lerMidia(m), blob = new Blob([b], { type: tipoPeloNome(m.nome) }), c = await comprimirImagem(blob);
+            antes += blob.size;
+            depois += c.size;
+            await Cartoes.guardarMidia(m.nome, c);
+        }
+        catch { /* imagem ilegível: o cartão mostra o nome no lugar */ }
+    }
+    return { antes, depois };
+}
+/* ---------- importação de texto + imagens (cartões montados fora, ex.: pelo Claude) ---------- */
+// linhas "frente<TAB>verso[<TAB>tags]" (ou ; ou ,), ou JSON [{ frente, verso, baralho, tags }]
+function lerCartoesTexto(texto) {
+    const t = String(texto || "").replace(/^\uFEFF/, "").trim();
+    if (!t)
+        return [];
+    if (t[0] === "[" || t[0] === "{") {
+        let j;
+        try {
+            j = JSON.parse(t);
+        }
+        catch {
+            return [];
+        }
+        return (Array.isArray(j) ? j : j.cartoes || []).map((c) => ({ frente: String(c.frente ?? c.front ?? ""), verso: String(c.verso ?? c.back ?? ""),
+            baralho: c.baralho || c.deck || "", tags: Array.isArray(c.tags) ? c.tags : String(c.tags || "").split(/\s+/).filter(Boolean) }))
+            .filter((c) => c.frente);
+    }
+    const linhas = t.split(/\r?\n/).filter((l) => l.trim() && !l.startsWith("#"));
+    const sep = /\t/.test(linhas[0]) ? "\t" : ";";
+    const tab = sep === "\t" ? linhas.map((l) => l.split("\t")) : lerTabela(linhas.join("\n"), ";");
+    return tab.map((c) => ({ frente: c[0] || "", verso: c[1] || "", baralho: "", tags: String(c[2] || "").split(/\s+/).filter(Boolean) }))
+        .filter((c) => c.frente.trim());
+}
+/* ============================================================
+   FLASHCARDS — interface
+   ============================================================ */
+// o cartão é desenhado num shadow DOM: o CSS dos tipos de nota do Anki não vaza para o app (nem o do app para o cartão)
+const CSS_CARTAO = `:host{display:block}
+.card{font-family:${SANS};font-size:20px;line-height:1.45;text-align:center;color:#FAF9F5;background:transparent;padding:4px 2px;overflow-wrap:anywhere}
+img{max-width:100%;height:auto;border-radius:6px;cursor:zoom-in} .cloze{font-weight:700;color:#8FAFD8}
+hr#answer{border:none;border-top:1px solid #45443F;margin:14px 0} a{color:#E08566}
+table{margin:auto;border-collapse:collapse} td,th{border:1px solid #45443F;padding:4px 6px}`;
+function HtmlCartao({ html, css, ampliar }) {
+    const ref = useRef(null);
+    useEffect(() => {
+        const el = ref.current;
+        if (!el)
+            return;
+        const raiz = el.shadowRoot || el.attachShadow({ mode: "open" });
+        raiz.innerHTML = `<style>${CSS_CARTAO}\n${String(css || "").replace(/<\/style/gi, "")}</style><div class="card nightMode night_mode">${prepararHtml(html)}</div>`;
+        let vivo = true;
+        raiz.querySelectorAll("img[data-nome]").forEach(async (img) => {
+            const nome = decod(img.getAttribute("data-nome") || "");
+            img.alt = nome;
+            if (ampliar)
+                img.addEventListener("click", () => img.src && ampliar(img.src));
+            const u = nome ? await Cartoes.urlMidia(nome) : null;
+            if (vivo && u)
+                img.src = u;
+        });
+        return () => { vivo = false; };
+    }, [html, css, ampliar]);
+    return React.createElement("div", { ref: ref });
+}
+// oclusão de imagem: formas sobre a imagem (coordenadas relativas, de 0 a 1, ou em pixels nas versões antigas)
+function OclusaoImagem({ o, ampliar }) {
+    const [url, setUrl] = useState(null), [tam, setTam] = useState(null);
+    useEffect(() => { let vivo = true; setUrl(null); Cartoes.urlMidia(o.src).then((u) => vivo && setUrl(u)); return () => { vivo = false; }; }, [o.src]);
+    const num = (v) => Number(v) || 0;
+    const relativas = o.formas.every((f) => ["left", "top", "width", "height", "rx", "ry"].every((k) => !(k in f.p) || num(f.p[k]) <= 1.5)
+        && (!f.p.points || String(f.p.points).split(/[\s,]+/).every((x) => num(x) <= 1.5)));
+    const vb = relativas ? "0 0 1 1" : tam ? `0 0 ${tam[0]} ${tam[1]}` : null;
+    const formas = o.formas.filter((f) => f.n === o.alvo || f.p.oi === "1");
+    return (React.createElement("div", { style: { position: "relative", display: "inline-block", maxWidth: "100%" } },
+        url ? React.createElement("img", { src: url, alt: "", onClick: () => ampliar && ampliar(url), onLoad: (e) => setTam([e.target.naturalWidth, e.target.naturalHeight]), style: { display: "block", maxWidth: "100%", height: "auto", borderRadius: 6 } })
+            : React.createElement("div", { style: { padding: 30, color: C.ink2, fontSize: 13 } }, o.src ? `Imagem ${o.src} ainda não disponível neste aparelho` : "Imagem ausente"),
+        url && vb && React.createElement("svg", { viewBox: vb, preserveAspectRatio: "none", style: { position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" } }, formas.map((f, i) => {
+            const ativo = f.n === o.alvo, revelado = ativo && o.lado === "verso";
+            const estilo = { fill: revelado ? "none" : ativo ? "#FF8E8E" : "#FFEBA2", stroke: revelado ? "#E5675F" : "#212121",
+                strokeWidth: revelado ? 2.5 : 1, vectorEffect: "non-scaling-stroke" };
+            const p = f.p;
+            if (f.forma === "rect")
+                return React.createElement("rect", { key: i, x: num(p.left), y: num(p.top), width: num(p.width), height: num(p.height), style: estilo });
+            if (f.forma === "ellipse")
+                return React.createElement("ellipse", { key: i, cx: num(p.left) + num(p.rx), cy: num(p.top) + num(p.ry), rx: num(p.rx), ry: num(p.ry), style: estilo });
+            if (f.forma === "polygon")
+                return React.createElement("polygon", { key: i, points: String(p.points || ""), style: estilo });
+            return null;
+        }))));
+}
+function LadoCartao({ c, lado, ampliar }) {
+    const r = useMemo(() => renderCartao(c.nota, c.modelo, c.ord, lado), [c, lado]);
+    return (React.createElement(React.Fragment, null,
+        r.oclusao && React.createElement("div", { style: { textAlign: "center", marginBottom: 8 } },
+            React.createElement(OclusaoImagem, { o: r.oclusao, ampliar: ampliar })),
+        r.html && React.createElement(HtmlCartao, { html: r.html, css: c.modelo && c.modelo.css, ampliar: ampliar })));
+}
+const fmtIntervalo = (ms) => {
+    const m = ms / 60e3;
+    if (m < 60)
+        return `${Math.max(1, Math.round(m))} min`;
+    if (m < 1440)
+        return `${Math.round(m / 60)} h`;
+    const d = m / 1440;
+    if (d < 30)
+        return `${Math.round(d)} d`;
+    if (d < 365)
+        return `${(d / 30).toFixed(d < 300 ? 1 : 0).replace(".", ",")} m`;
+    return `${(d / 365).toFixed(1).replace(".", ",")} a`;
+};
+const BOTOES_RESPOSTA = { 1: C.red, 2: C.amber, 3: C.ok, 4: C.card };
+// tela de revisão (cobre o app); filtro: função do cartão, ou null para todos
+function TelaEstudo({ filtro, titulo, fechar, editar }) {
+    const v = useCartoes();
+    const [atual, setAtual] = useState(null), [verso, setVerso] = useState(false), [zoom, setZoom] = useState(null), [ocupado, setOcupado] = useState(false);
+    const inicio = useRef(Date.now()), ultimo = useRef(null), respondendo = useRef(false);
+    // nota editada ou apagada durante a revisão: o cartão na tela acompanha
+    useEffect(() => {
+        if (!atual)
+            return;
+        const c = Cartoes.cartoes().find((x) => x.id === atual.id);
+        if (!c)
+            setAtual(null);
+        else if (c.nota !== atual.nota || c.modelo !== atual.modelo)
+            setAtual(c);
+    }, [v]);
+    const escolher = useCallback(() => {
+        const agora = Date.now(), f = Cartoes.fila(filtro, agora);
+        const venceu = (c) => Cartoes.estado(c).card.due.getTime() <= agora;
+        const outro = (l) => l.find((c) => c.id !== ultimo.current) || l[0];
+        const apr = f.aprendendo.filter(venceu);
+        return outro(apr) || outro(f.revisoes) || outro(f.novos)
+            || outro(f.aprendendo.filter((c) => Cartoes.estado(c).card.due.getTime() <= agora + 20 * 60e3)) || null;
+    }, [filtro]);
+    const [tique2, setTique2] = useState(0);
+    useEffect(() => { if (!atual) {
+        setAtual(escolher());
+        setVerso(false);
+        inicio.current = Date.now();
+    } }, [v, atual, escolher, tique2]);
+    const f = useMemo(() => Cartoes.fila(filtro, Date.now()), [v, filtro]);
+    const contAprend = f.aprendendo.filter((c) => Cartoes.estado(c).card.due.getTime() <= Date.now() + 20 * 60e3).length;
+    const previa = useMemo(() => (atual && verso ? Cartoes.previa(atual) : null), [atual, verso, v]);
+    // a trava em ref vale já no mesmo toque (o estado só muda no próximo desenho): dois toques rápidos não respondem duas vezes
+    const responder = useCallback(async (n) => {
+        if (!atual || respondendo.current)
+            return;
+        respondendo.current = true;
+        setOcupado(true);
+        try {
+            await Cartoes.responder(atual, n, Date.now() - inicio.current);
+            ultimo.current = atual.id;
+        }
+        finally {
+            respondendo.current = false;
+            setOcupado(false);
+            setAtual(null);
+        }
+    }, [atual]);
+    const desfazer = useCallback(async () => {
+        const id = await Cartoes.desfazer();
+        if (!id)
+            return;
+        const c = Cartoes.cartoes().find((x) => x.id === id);
+        if (c) {
+            setAtual(c);
+            setVerso(false);
+            inicio.current = Date.now();
+        }
+    }, []);
+    useEffect(() => {
+        const k = (e) => {
+            // digitando no editor (aberto por cima) ou num campo: as teclas não respondem o cartão
+            if (e.target && (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.isContentEditable))
+                return;
+            if (document.querySelector('[aria-label="Editar nota"], [aria-label="Nova nota"]'))
+                return;
+            if (e.key === "Escape") {
+                if (zoom)
+                    setZoom(null);
+                else
+                    fechar();
+                return;
+            }
+            if (!atual)
+                return;
+            if (!verso && (e.key === " " || e.key === "Enter")) {
+                e.preventDefault();
+                setVerso(true);
+                return;
+            }
+            if (verso && (e.key === " " || e.key === "Enter")) {
+                e.preventDefault();
+                responder(3);
+                return;
+            }
+            if (verso && /^[1-4]$/.test(e.key))
+                responder(Number(e.key));
+            if (e.key === "z" && (e.ctrlKey || e.metaKey))
+                desfazer();
+        };
+        window.addEventListener("keydown", k);
+        return () => window.removeEventListener("keydown", k);
+    }, [atual, verso, responder, desfazer, fechar, zoom]);
+    const proxAprend = !atual && f.aprendendo.length ? Math.min(...f.aprendendo.map((c) => Cartoes.estado(c).card.due.getTime())) : null;
+    useEffect(() => {
+        if (!proxAprend)
+            return;
+        const id = setTimeout(() => setTique2((x) => x + 1), Math.max(1000, proxAprend - Date.now() + 500));
+        return () => clearTimeout(id);
+    }, [proxAprend]);
+    return (React.createElement("div", { role: "dialog", "aria-modal": "true", "aria-label": "Revis\u00E3o de flashcards", style: { position: "fixed", inset: 0, zIndex: 60, background: C.base,
+            display: "flex", flexDirection: "column", fontFamily: SANS, color: C.ink } },
+        React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderBottom: `1px solid ${C.line}`, background: C.noite } },
+            React.createElement("button", { "aria-label": "Fechar revis\u00E3o", onClick: fechar, style: { ...BOTAO2, padding: "5px 11px", borderColor: C.line, color: C.ink2 } }, "\u2715"),
+            React.createElement("div", { style: { flex: 1, minWidth: 0 } },
+                React.createElement("div", { style: { fontSize: 13.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, titulo),
+                React.createElement("div", { style: { fontSize: 12, marginTop: 2 } },
+                    React.createElement("span", { style: { color: C.card } },
+                        f.novos.length,
+                        " novos"),
+                    " \u00B7 ",
+                    React.createElement("span", { style: { color: C.red } },
+                        contAprend,
+                        " aprendendo"),
+                    " \u00B7",
+                    " ",
+                    React.createElement("span", { style: { color: C.ok } },
+                        f.revisoes.length,
+                        " revis\u00F5es"))),
+            React.createElement("button", { "aria-label": "Desfazer \u00FAltima resposta", disabled: !Cartoes.podeDesfazer(), onClick: desfazer, style: { ...BOTAO2, padding: "5px 10px", fontSize: 12.5, opacity: Cartoes.podeDesfazer() ? 1 : 0.4 } }, "\u21B6"),
+            atual && React.createElement("button", { onClick: () => editar(atual.nota), style: { ...BOTAO2, padding: "5px 10px", fontSize: 12.5 } }, "Editar")),
+        React.createElement("div", { style: { flex: 1, overflowY: "auto", padding: "18px 14px" } },
+            !atual && React.createElement("div", { style: { textAlign: "center", marginTop: 60 } },
+                React.createElement("div", { style: { fontFamily: SERIF, fontSize: 20 } }, "Fim dos cart\u00F5es por agora"),
+                React.createElement("div", { style: nota(10) }, proxAprend ? `Há cartões em aprendizado: o próximo volta às ${new Date(proxAprend).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}.`
+                    : "Nada mais vence hoje neste conjunto."),
+                React.createElement("button", { style: { ...BOTAO, marginTop: 18 }, onClick: fechar }, "Voltar")),
+            atual && React.createElement(LadoCartao, { c: atual, lado: verso ? "verso" : "frente", ampliar: setZoom }),
+            atual && React.createElement("div", { style: { ...nota(18), textAlign: "center" } }, atual.nota.baralho)),
+        atual && React.createElement("div", { style: { padding: "10px 12px 18px", borderTop: `1px solid ${C.line}`, background: C.noite } },
+            !verso ? React.createElement("button", { style: { ...BOTAO, width: "100%", padding: "14px" }, onClick: () => setVerso(true) }, "Mostrar resposta")
+                : React.createElement("div", { style: { display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6 } }, NOTAS_RESPOSTA.map(([n, r]) => (React.createElement("button", { key: n, disabled: ocupado, onClick: () => responder(n), "aria-label": `${r}, volta em ${previa ? fmtIntervalo(previa[n]) : ""}`, style: { ...BOTAO2, borderColor: BOTOES_RESPOSTA[n], color: BOTOES_RESPOSTA[n], padding: "9px 2px", lineHeight: 1.25 } },
+                    React.createElement("span", { style: { display: "block", fontSize: 11.5, color: C.ink2, fontWeight: 400 } }, previa ? fmtIntervalo(previa[n]) : ""),
+                    r)))),
+            atual && verso && React.createElement("div", { style: { display: "flex", justifyContent: "flex-end", marginTop: 6 } },
+                React.createElement("button", { style: { border: "none", background: "none", color: C.ink3, fontSize: 11.5, cursor: "pointer", fontFamily: SANS }, onClick: async () => { await Cartoes.suspender(atual, true); setAtual(null); } }, "suspender este cart\u00E3o"))),
+        zoom && React.createElement("div", { role: "dialog", "aria-label": "Imagem ampliada", onClick: () => setZoom(null), style: { position: "fixed", inset: 0, zIndex: 70, background: "rgba(0,0,0,0.92)",
+                overflow: "auto", touchAction: "pinch-zoom", display: "flex", alignItems: "center", justifyContent: "center" } },
+            React.createElement("img", { src: zoom, alt: "", style: { maxWidth: "none", width: "min(200vw, 2000px)", height: "auto" } }))));
+}
+// Editor de nota, feito para criar cartões em sequência: o tipo se escolhe com um toque, o baralho vem do último
+// usado (ou de uma aula da semana), foto, galeria, imagem colada ou arrastada entram comprimidas, e Salvar (ou
+// Ctrl+Enter) guarda, limpa os campos e volta o cursor para o primeiro, mantendo tipo, baralho e etiquetas.
+const ultimoBaralho = () => lsGet("estudos:ultimo-baralho") || "Meus cartões";
+const TIPOS_RAPIDOS = [["m_basico", "Básico"], ["m_invertido", "Frente e verso"], ["m_omissao", "Omissão"]];
+const ROTULOS_CAMPO = { Frente: "Frente", Verso: "Verso", Texto: "Texto (com as omissões)", Extra: "Extra (opcional)" };
+function EditorNota({ nota: original, fechar, sugestoes = [] }) {
+    const [modeloId, setModeloId] = useState(original ? original.modelo : lsGet("estudos:ultimo-modelo") || "m_basico");
+    const modelo = Cartoes.modelos.get(modeloId) || MODELOS_APP.m_basico;
+    const [baralho, setBaralho] = useState(original ? original.baralho : ultimoBaralho());
+    const [tags, setTags] = useState(original ? (original.tags || []).join(" ") : "");
+    const [msg, setMsg] = useState(null), [foco, setFoco] = useState(0), [salvando, setSalvando] = useState(false);
+    const [mais, setMais] = useState(false), [previa, setPrevia] = useState(false), [, setDigitado] = useState(0);
+    const [criados, setCriados] = useState([]);
+    const campos = useRef([]), galeria = useRef(null), camera = useRef(null), rascunho = useRef(null);
+    // tocado: algo foi digitado ou alterado (para perguntar antes de fechar); salvandoRef: trava imediata contra salvar duas vezes
+    const tocado = useRef(false), salvandoRef = useRef(false), frentes = useRef(null);
+    const baralhos = useMemo(() => [...new Set([...Cartoes.notas.values()].filter((n) => !n.apagada).map((n) => n.baralho).filter(Boolean))].sort(), []);
+    const outrosTipos = useMemo(() => [...Cartoes.modelos.values()].filter((m) => !MODELOS_APP[m.id] && !ehOclusao(m)), []);
+    // Campos: ao abrir, os da nota editada; ao trocar de tipo, o que já foi digitado passa para o campo de mesma posição.
+    // As imagens aparecem pelo endereço local e, ao salvar, voltam a ser citadas pelo nome do arquivo.
+    useEffect(() => {
+        modelo.campos.forEach((_, i) => {
+            const el = campos.current[i];
+            if (!el)
+                return;
+            const v = rascunho.current ? rascunho.current[i] : original && original.modelo === modelo.id ? original.campos[i] : "";
+            el.innerHTML = prepararHtml(v || "");
+            el.querySelectorAll("img[data-nome]").forEach(async (img) => { const u = await Cartoes.urlMidia(decod(img.dataset.nome)); if (u)
+                img.src = u; });
+        });
+        rascunho.current = null;
+        const el = campos.current[0];
+        if (el && !original) {
+            el.focus();
+            const r = document.createRange();
+            r.selectNodeContents(el);
+            r.collapse(false);
+            const sel = window.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(r);
+        }
+    }, [modeloId]);
+    const serializar = (el) => el.innerHTML.replace(/<img([^>]*?)>/gi, (tag) => {
+        const n = (tag.match(/data-nome=["']([^"']+)/i) || [])[1];
+        return n ? `<img src="${n}">` : tag.replace(/\ssrc=["']blob:[^"']*["']/i, "");
+    }).replace(/<div><br><\/div>/g, "<br>").trim();
+    const valores = () => modelo.campos.map((_, i) => (campos.current[i] ? serializar(campos.current[i]) : ""));
+    const temConteudo = () => valores().some((v) => !campoVazio(v));
+    // ao trocar de tipo, o que foi digitado passa para os campos de mesma posição; "primeiro" leva um campo para o início
+    const trocarTipo = (id, primeiro = 0) => {
+        if (id === modeloId)
+            return;
+        const vs = valores();
+        rascunho.current = primeiro ? [vs[primeiro], ...vs.filter((_, k) => k !== primeiro)] : vs;
+        tocado.current = true;
+        setModeloId(id);
+    };
+    const inserir = (html) => { const el = campos.current[foco] || campos.current[0]; if (!el)
+        return; el.focus(); document.execCommand("insertHTML", false, html); };
+    const addImagens = async (files) => {
+        for (const f of files) {
+            if (!/^image\//.test(f.type || tipoPeloNome(f.name)))
+                continue;
+            try {
+                setMsg({ t: "Comprimindo " + f.name + "…" });
+                const nome = await Cartoes.nomeLivre(f.name || "imagem.png"), b = await comprimirImagem(f);
+                await Cartoes.guardarMidia(nome, b);
+                const u = await Cartoes.urlMidia(nome);
+                inserir(`<img data-nome="${nome}" src="${u}">`);
+                tocado.current = true;
+                setMsg({ t: `${nome}: ${fmtTam(f.size)} → ${fmtTam(b.size)}` });
+                setDigitado((x) => x + 1);
+            }
+            catch (e) {
+                setMsg({ t: "Não foi possível usar a imagem: " + e.message, erro: true });
+            }
+        }
+    };
+    // colar: imagem entra como imagem; texto entra sem a formatação de onde veio
+    const colar = (e) => {
+        const fs = [...(e.clipboardData.files || [])].filter((f) => /^image\//.test(f.type));
+        if (fs.length) {
+            e.preventDefault();
+            addImagens(fs);
+            return;
+        }
+        const txt = e.clipboardData.getData("text/plain");
+        if (txt) {
+            e.preventDefault();
+            document.execCommand("insertText", false, txt);
+        }
+    };
+    const soltar = (e) => { const fs = [...(e.dataTransfer.files || [])]; if (fs.length) {
+        e.preventDefault();
+        addImagens(fs);
+    } };
+    // omissão: envolve o trecho selecionado ({{c1::trecho}}); "mesma" repete o número (vira o mesmo cartão).
+    // No tipo Básico, o primeiro toque já transforma a nota em Omissão.
+    const omitir = (mesma = false) => {
+        const el = campos.current[foco] || campos.current[0];
+        if (!el)
+            return;
+        const nums = numerosOmissao(campos.current.map((x) => (x ? x.innerHTML : "")).join(" "));
+        const n = mesma && nums.length ? Math.max(...nums) : Math.max(0, ...nums) + 1;
+        const sel = window.getSelection(), txt = String(sel || "");
+        el.focus();
+        document.execCommand("insertText", false, `{{c${n}::${txt}}}`);
+        if (!txt && sel && sel.modify) {
+            sel.modify("move", "backward", "character");
+            sel.modify("move", "backward", "character");
+        }
+        tocado.current = true;
+        // no Básico vira Omissão; o campo onde o trecho foi marcado passa a ser o texto principal
+        if (modelo.tipo !== 1)
+            trocarTipo("m_omissao", campos.current.indexOf(el) > 0 ? campos.current.indexOf(el) : 0);
+    };
+    const salvar = async () => {
+        if (salvandoRef.current)
+            return;
+        const vs = valores();
+        if (campoVazio(vs[0])) {
+            setMsg({ t: `Preencha “${ROTULOS_CAMPO[modelo.campos[0]] || modelo.campos[0]}”.`, erro: true });
+            return;
+        }
+        if (modelo.tipo === 1 && !numerosOmissao(modelo.id === "m_omissao" ? vs[0] : vs.join(" ")).length && !vs.some((x) => /image-occlusion/.test(x))) {
+            setMsg({ t: "Marque ao menos um trecho com o botão [...].", erro: true });
+            return;
+        }
+        const b = baralho.trim() || "Meus cartões", frente = normal(semHtml(vs[0]));
+        // nota repetida no mesmo baralho (como o Anki avisa); o índice das frentes é montado uma vez por editor aberto
+        if (!frentes.current) {
+            frentes.current = new Set();
+            Cartoes.notas.forEach((n) => { if (!n.apagada)
+                frentes.current.add(n.baralho + "\u0000" + normal(semHtml(n.campos[0]))); });
+        }
+        if (!original && frente && frentes.current.has(b + "\u0000" + frente)
+            && !window.confirm("Já existe uma nota com esta frente neste baralho. Salvar mesmo assim?"))
+            return;
+        salvandoRef.current = true;
+        setSalvando(true);
+        try {
+            // o tipo e o baralho lembrados para o próximo cartão novo vêm só de cartões criados (editar não muda)
+            if (!original) {
+                lsSet("estudos:ultimo-baralho", b);
+                lsSet("estudos:ultimo-modelo", modelo.id);
+            }
+            const tg = tags.split(/\s+/).filter(Boolean);
+            const nova = original ? { ...original, campos: vs, baralho: b, tags: tg }
+                : { id: novoId("n"), modelo: modelo.id, campos: vs, baralho: b, tags: tg, criadaEm: Date.now(), origem: "app", base: {} };
+            await Cartoes.salvarNotas([nova]);
+            frentes.current.add(b + "\u0000" + frente);
+            tocado.current = false;
+            if (original) {
+                fechar();
+                return;
+            }
+            setCriados((l) => [...l, nova.id]);
+            setMsg({ t: "Salvo.", desfazer: nova.id });
+            setPrevia(false);
+            campos.current.forEach((el) => { if (el)
+                el.innerHTML = ""; });
+            const el = campos.current[0];
+            if (el)
+                el.focus();
+            setFoco(0);
+            setDigitado((x) => x + 1);
+        }
+        finally {
+            salvandoRef.current = false;
+            setSalvando(false);
+        }
+    };
+    const desfazerCriacao = async (id) => {
+        const n = Cartoes.notas.get(id);
+        if (!n)
+            return;
+        await Cartoes.salvarNotas([{ ...n, apagada: true }]);
+        setCriados((l) => l.filter((x) => x !== id));
+        setMsg({ t: "Cartão desfeito." });
+    };
+    const sair = () => {
+        if (tocado.current && (original || temConteudo()) && !window.confirm(original ? "Descartar as alterações?" : "Descartar o que foi digitado?"))
+            return;
+        fechar();
+    };
+    const apagar = async () => {
+        if (!original || !window.confirm("Apagar esta nota e os cartões dela? O histórico de revisões continua guardado."))
+            return;
+        await Cartoes.salvarNotas([{ ...original, apagada: true }]);
+        fechar();
+    };
+    const teclas = (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+            e.preventDefault();
+            salvar();
+        }
+        else if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === "C" || e.key === "c")) {
+            e.preventDefault();
+            omitir(e.altKey);
+        }
+        else if (e.key === "Escape") {
+            e.preventDefault();
+            sair();
+        }
+    };
+    // prévia com o que está nos campos (primeiro cartão da nota)
+    let previaCartao = null;
+    if (previa) {
+        const temp = { id: "previa", modelo: modelo.id, campos: valores(), baralho, tags: [], base: {} };
+        const ords = ordsDaNota(temp, modelo);
+        if (ords.length)
+            previaCartao = { c: { id: "previa:" + ords[0], nota: temp, ord: ords[0], modelo }, n: ords.length };
+    }
+    const campoEstilo = { ...CAMPO, minHeight: 70, lineHeight: 1.45, outline: "none", overflowWrap: "anywhere" };
+    const ferramenta = { ...BOTAO2, padding: "7px 11px", fontSize: 12.5 };
+    const semFoco = (e) => e.preventDefault(); // botões da barra não tiram o cursor do campo
+    const segmento = (ativo) => ({ flex: 1, padding: "8px 4px", fontSize: 12.5, fontFamily: SANS, cursor: "pointer", border: `1px solid ${ativo ? C.acento : C.line}`,
+        background: ativo ? C.acento : "transparent", color: ativo ? C.noite : C.ink2, fontWeight: ativo ? 650 : 450, borderRadius: 8 });
+    return (React.createElement("div", { role: "dialog", "aria-modal": "true", "aria-label": original ? "Editar nota" : "Nova nota", onKeyDown: teclas, style: { position: "fixed", inset: 0, zIndex: 65, background: C.base, overflowY: "auto", fontFamily: SANS, color: C.ink, padding: "12px 14px 40px" } },
+        React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10, marginBottom: 12 } },
+            React.createElement("button", { "aria-label": "Fechar editor", onClick: sair, style: { ...BOTAO2, padding: "5px 11px", borderColor: C.line, color: C.ink2 } }, "\u2715"),
+            React.createElement("span", { style: { fontFamily: SERIF, fontSize: 18, flex: 1 } },
+                original ? "Editar nota" : "Novo cartão",
+                criados.length > 0 && React.createElement("span", { style: { fontFamily: SANS, fontSize: 12, color: C.ink2 } },
+                    " \u00B7 ",
+                    criados.length,
+                    " criados")),
+            React.createElement("button", { disabled: salvando, style: BOTAO, onClick: salvar, title: "Ctrl+Enter" }, salvando ? "Salvando…" : "Salvar")),
+        original ? React.createElement("div", { style: { fontSize: 12, color: C.ink2 } },
+            "Tipo: ",
+            modelo.nome)
+            : React.createElement("div", { role: "radiogroup", "aria-label": "Tipo de nota", style: { display: "flex", gap: 6 } },
+                TIPOS_RAPIDOS.map(([id, nome]) => React.createElement("button", { key: id, role: "radio", "aria-checked": modeloId === id, onMouseDown: semFoco, onClick: () => trocarTipo(id), style: segmento(modeloId === id) }, nome)),
+                outrosTipos.length > 0 && React.createElement("select", { "aria-label": "Outros tipos de nota", value: MODELOS_APP[modeloId] ? "" : modeloId, onChange: (e) => e.target.value && trocarTipo(e.target.value), style: { ...segmento(!MODELOS_APP[modeloId]), flex: "0 0 auto", maxWidth: 110 } },
+                    React.createElement("option", { value: "" }, "Outros\u2026"),
+                    outrosTipos.map((m) => React.createElement("option", { key: m.id, value: m.id }, m.nome)))),
+        React.createElement("div", { style: { display: "flex", gap: 7, margin: "12px 0 2px", flexWrap: "wrap" } },
+            React.createElement("button", { style: ferramenta, onMouseDown: semFoco, onClick: () => camera.current.click() }, "Foto"),
+            React.createElement("button", { style: ferramenta, onMouseDown: semFoco, onClick: () => galeria.current.click() }, "Galeria"),
+            React.createElement("input", { ref: camera, type: "file", accept: "image/*", capture: "environment", style: { display: "none" }, onChange: (e) => { const fs = [...e.target.files]; e.target.value = ""; addImagens(fs); } }),
+            React.createElement("input", { ref: galeria, type: "file", accept: "image/*", multiple: true, style: { display: "none" }, onChange: (e) => { const fs = [...e.target.files]; e.target.value = ""; addImagens(fs); } }),
+            React.createElement("button", { style: ferramenta, onMouseDown: semFoco, onClick: () => omitir(false), title: "Ctrl+Shift+C" }, "[...] omitir"),
+            modelo.tipo === 1 && React.createElement("button", { style: ferramenta, onMouseDown: semFoco, onClick: () => omitir(true), title: "Ctrl+Shift+Alt+C" }, "[...] mesmo cart\u00E3o"),
+            React.createElement("button", { "aria-label": "Negrito", style: ferramenta, onMouseDown: semFoco, onClick: () => document.execCommand("bold") },
+                React.createElement("b", null, "N")),
+            React.createElement("button", { "aria-label": "It\u00E1lico", style: ferramenta, onMouseDown: semFoco, onClick: () => document.execCommand("italic") },
+                React.createElement("i", null, "I"))),
+        modelo.tipo === 1 && React.createElement("div", { style: nota(4) }, "Selecione o trecho e toque em [...]. Cada n\u00FAmero vira um cart\u00E3o; \u201Cmesmo cart\u00E3o\u201D esconde mais um trecho no mesmo."),
+        ehOclusao(modelo) && React.createElement("div", { style: nota(6, C.amber) }, "Oclus\u00E3o de imagem: o app mostra e revisa, mas as formas s\u00F3 podem ser editadas no Anki."),
+        modelo.campos.map((nome, i) => (React.createElement("div", { key: modelo.id + i, style: { marginTop: 10 } },
+            React.createElement("label", { style: rotulo }, ROTULOS_CAMPO[nome] || nome),
+            React.createElement("div", { ref: (el) => { campos.current[i] = el; }, contentEditable: true, suppressContentEditableWarning: true, role: "textbox", "aria-multiline": "true", "aria-label": nome, onFocus: () => setFoco(i), onPaste: colar, onDrop: soltar, onInput: () => { tocado.current = true; setDigitado((x) => x + 1); }, style: { ...campoEstilo, marginTop: 5 } })))),
+        React.createElement("label", { style: { ...rotulo, marginTop: 12 } }, "Baralho"),
+        sugestoes.length > 0 && React.createElement("div", { style: { display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 } }, sugestoes.map((sg) => React.createElement("button", { key: sg.baralho, onMouseDown: semFoco, onClick: () => { tocado.current = true; setBaralho(sg.baralho); }, title: sg.baralho, style: { ...ferramenta, padding: "5px 10px", fontSize: 12, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+                ...(baralho === sg.baralho ? { background: C.acento, color: C.noite, borderColor: C.acento } : {}) } }, sg.rotulo))),
+        React.createElement("input", { list: "lista-baralhos", "aria-label": "Baralho", style: { ...CAMPO, marginTop: 6 }, value: baralho, onChange: (e) => { tocado.current = true; setBaralho(e.target.value); } }),
+        React.createElement("datalist", { id: "lista-baralhos" }, baralhos.map((b) => React.createElement("option", { key: b, value: b }))),
+        React.createElement("div", { style: { display: "flex", gap: 12, marginTop: 10 } },
+            React.createElement("button", { style: { border: "none", background: "none", color: C.ink2, fontSize: 12.5, cursor: "pointer", padding: 0, fontFamily: SANS }, onClick: () => setMais((x) => !x) },
+                mais ? "▾" : "▸",
+                " Etiquetas",
+                tags.trim() ? `: ${tags.trim()}` : ""),
+            React.createElement("button", { style: { border: "none", background: "none", color: C.ink2, fontSize: 12.5, cursor: "pointer", padding: 0, fontFamily: SANS }, onClick: () => setPrevia((x) => !x) },
+                previa ? "▾" : "▸",
+                " Pr\u00E9via")),
+        mais && React.createElement("input", { "aria-label": "Etiquetas", placeholder: "separadas por espa\u00E7o", style: { ...CAMPO, marginTop: 6 }, value: tags, onChange: (e) => { tocado.current = true; setTags(e.target.value); } }),
+        previa && React.createElement("div", { style: { ...CARTAO, marginTop: 8 } }, !previaCartao ? React.createElement("div", { style: nota(0) },
+            "Ainda n\u00E3o h\u00E1 cart\u00E3o: preencha a frente",
+            modelo.tipo === 1 ? " e marque um trecho com [...]" : "",
+            ".") : React.createElement(React.Fragment, null,
+            React.createElement("div", { style: { fontSize: 11.5, color: C.ink2, marginBottom: 6 } },
+                "Frente",
+                previaCartao.n > 1 ? ` (cartão 1 de ${previaCartao.n})` : ""),
+            React.createElement(LadoCartao, { c: previaCartao.c, lado: "frente" }),
+            React.createElement("div", { style: { fontSize: 11.5, color: C.ink2, margin: "12px 0 6px", borderTop: `1px solid ${C.line}`, paddingTop: 8 } }, "Verso"),
+            React.createElement(LadoCartao, { c: previaCartao.c, lado: "verso" }))),
+        msg && React.createElement("div", { role: "status", style: { ...nota(10), color: msg.erro ? C.red : C.acento } },
+            msg.t,
+            msg.desfazer && React.createElement("button", { onClick: () => desfazerCriacao(msg.desfazer), style: { marginLeft: 10, border: "none", background: "none", color: C.ink2,
+                    textDecoration: "underline", cursor: "pointer", fontSize: 12.5, fontFamily: SANS, padding: 0 } }, "desfazer")),
+        original && React.createElement("button", { style: { ...BOTAO2, marginTop: 20, width: "100%", color: C.red, borderColor: C.red }, onClick: apagar }, "Apagar nota")));
+}
+// busca e edição
+function Navegador({ editar }) {
+    const v = useCartoes();
+    const [q, setQ] = useState(""), [b, setB] = useState("");
+    const baralhos = useMemo(() => [...new Set([...Cartoes.notas.values()].filter((n) => !n.apagada).map((n) => n.baralho))].sort(), [v]);
+    const lista = useMemo(() => {
+        const t = normal(q), out = [];
+        for (const n of Cartoes.notas.values()) {
+            if (n.apagada || (b && n.baralho !== b))
+                continue;
+            if (t && !normal(semHtml(n.campos.join(" ")) + " " + (n.tags || []).join(" ")).includes(t))
+                continue;
+            out.push(n);
+            if (out.length >= 100)
+                break;
+        }
+        return out;
+    }, [q, b, v]);
+    return (React.createElement("div", null,
+        React.createElement("input", { "aria-label": "Buscar notas", placeholder: "Buscar no texto ou nas etiquetas", style: CAMPO, value: q, onChange: (e) => setQ(e.target.value) }),
+        React.createElement("select", { "aria-label": "Filtrar por baralho", style: { ...CAMPO, marginTop: 7 }, value: b, onChange: (e) => setB(e.target.value) },
+            React.createElement("option", { value: "" }, "Todos os baralhos"),
+            baralhos.map((x) => React.createElement("option", { key: x, value: x }, x))),
+        React.createElement("div", { style: nota(7) }, lista.length >= 100 ? "Mostrando as 100 primeiras" : `${lista.length} notas`),
+        lista.map((n) => {
+            const m = Cartoes.modelos.get(n.modelo), ords = ordsDaNota(n, m), est = ords.map((o) => Cartoes.estado({ id: n.id + ":" + o, nota: n, ord: o, modelo: m }));
+            const prox = est.filter((e) => e.card.state !== FSRSLIB.State.New && !e.suspenso).map((e) => e.card.due.getTime());
+            return (React.createElement("button", { key: n.id, onClick: () => editar(n), style: { display: "block", width: "100%", textAlign: "left", background: C.surface, border: "none",
+                    borderRadius: 10, padding: "9px 11px", marginTop: 6, cursor: "pointer", color: C.ink, fontFamily: SANS } },
+                React.createElement("div", { style: { fontSize: 13.5, lineHeight: 1.35, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, semHtml(n.campos[0]) || (/<img/i.test(n.campos.join("")) ? "[imagem]" : "(vazio)")),
+                React.createElement("div", { style: { fontSize: 11.5, color: C.ink2, marginTop: 3 } },
+                    n.baralho,
+                    " \u00B7 ",
+                    ords.length,
+                    " ",
+                    ords.length === 1 ? "cartão" : "cartões",
+                    prox.length ? ` · próxima ${fmtCurto(diaDeEstudo(Math.min(...prox)))}` : est.length && est.every((e) => e.suspenso) ? " · suspensa" : " · nova")));
+        })));
+}
+// árvore de baralhos ("A::B::C") com contagens somadas dos subbaralhos
+function arvoreBaralhos(porBaralho) {
+    const raiz = { nome: "", filhos: new Map(), vencidos: 0, novos: 0, total: 0 };
+    porBaralho.forEach((c, nome) => {
+        let no = raiz, caminho = [];
+        nome.split("::").forEach((parte) => {
+            caminho.push(parte);
+            if (!no.filhos.has(parte))
+                no.filhos.set(parte, { nome: caminho.join("::"), rotulo: parte, filhos: new Map(), vencidos: 0, novos: 0, total: 0 });
+            no = no.filhos.get(parte);
+            no.vencidos += c.vencidos;
+            no.novos += c.novos;
+            no.total += c.total;
+        });
+    });
+    return raiz;
+}
+function NoBaralho({ no, nivel, estudar, abertos, alternar }) {
+    const filhos = [...no.filhos.values()].sort((a, b) => a.rotulo.localeCompare(b.rotulo, "pt-BR", { numeric: true }));
+    const aberto = abertos.has(no.nome);
+    return (React.createElement(React.Fragment, null,
+        React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 6, padding: "7px 0", paddingLeft: nivel * 14, borderTop: `1px solid ${C.line}` } },
+            React.createElement("button", { "aria-label": filhos.length ? (aberto ? "Recolher" : "Expandir") : undefined, onClick: () => filhos.length && alternar(no.nome), style: { width: 20, border: "none", background: "none", color: C.ink2, cursor: filhos.length ? "pointer" : "default", padding: 0, fontSize: 12 } }, filhos.length ? (aberto ? "▾" : "▸") : ""),
+            React.createElement("button", { onClick: () => estudar(no.nome), style: { flex: 1, minWidth: 0, textAlign: "left", border: "none", background: "none", color: C.ink,
+                    cursor: "pointer", fontFamily: SANS, fontSize: 13.5, padding: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, no.rotulo),
+            React.createElement("span", { style: { fontSize: 12, color: no.vencidos ? C.ok : C.ink3, minWidth: 34, textAlign: "right" } }, no.vencidos),
+            React.createElement("span", { style: { fontSize: 12, color: no.novos ? C.card : C.ink3, minWidth: 34, textAlign: "right" } }, no.novos)),
+        aberto && filhos.map((f) => React.createElement(NoBaralho, { key: f.nome, no: f, nivel: nivel + 1, estudar: estudar, abertos: abertos, alternar: alternar }))));
+}
+const doBaralho = (nome) => (c) => c.nota.baralho === nome || String(c.nota.baralho).startsWith(nome + "::");
+function ImportarAnki({ concluido }) {
+    const [msg, setMsg] = useState(""), [lido, setLido] = useState(null), [ocupado, setOcupado] = useState(false);
+    const arquivo = useRef(null);
+    const ler = async (f) => {
+        setOcupado(true);
+        setLido(null);
+        try {
+            setLido(await importarAnki(f, setMsg));
+            setMsg("");
+        }
+        catch (e) {
+            setMsg("Não foi possível ler: " + (e.message || e));
+        }
+        finally {
+            setOcupado(false);
+        }
+    };
+    const gravar = async () => {
+        setOcupado(true);
+        try {
+            if (navigator.storage && navigator.storage.persist)
+                navigator.storage.persist().catch(() => { });
+            const r = await gravarImportacao(lido, setMsg);
+            const total = (await BancoCartoes.todos("midia").catch(() => [])).reduce((a, [, m]) => a + (m.tam || 0), 0);
+            setMsg(`Importado: ${lido.notas.length} notas, ${lido.midias.length} imagens (${fmtTam(r.antes)} → ${fmtTam(r.depois)} depois da compressão).` +
+                (total > 700 * 1048576 ? ` Atenção: as imagens somam ${fmtTam(total)}; o plano gratuito do Firebase guarda 1 GiB no total.` : ""));
+            setLido(null);
+            concluido();
+        }
+        catch (e) {
+            setMsg("Falha ao gravar: " + (e.message || e));
+        }
+        finally {
+            setOcupado(false);
+        }
+    };
+    const nCartoes = lido ? lido.notas.reduce((a, n) => a + Object.keys(n.base).length, 0) : 0;
+    const jaTem = lido ? lido.notas.filter((n) => Cartoes.notas.has(n.id)).length : 0;
+    return (React.createElement("div", null,
+        React.createElement("div", { style: nota(0) }, "No AnkiDroid: menu \u22EE \u203A Exportar \u203A \u201CCole\u00E7\u00E3o do Anki (.colpkg)\u201D, com \u201Cincluir m\u00EDdia\u201D. Tamb\u00E9m aceita um baralho (.apkg). O estado de mem\u00F3ria de cada cart\u00E3o vem junto (com o FSRS do Anki, ou calculado pelo hist\u00F3rico de revis\u00F5es)."),
+        React.createElement("button", { disabled: ocupado, style: { ...BOTAO2, marginTop: 9 }, onClick: () => arquivo.current.click() }, "Escolher arquivo do Anki"),
+        React.createElement("input", { ref: arquivo, type: "file", accept: ".colpkg,.apkg,.anki2,.anki21,application/zip,application/octet-stream", style: { display: "none" }, onChange: (e) => { const f = e.target.files[0]; e.target.value = ""; if (f)
+                ler(f); } }),
+        msg && React.createElement("div", { style: { ...nota(8), color: /Não|Falha|Atenção/.test(msg) ? (/Atenção/.test(msg) ? C.amber : C.red) : C.acento } }, msg),
+        lido && React.createElement("div", { style: { marginTop: 10 } },
+            React.createElement(Aviso, { cor: C.card, fundo: C.noite },
+                lido.notas.length,
+                " notas, ",
+                nCartoes,
+                " cart\u00F5es, ",
+                lido.modelos.length,
+                " tipos de nota, ",
+                lido.midias.length,
+                " imagens.",
+                lido.semFsrs > 0 && React.createElement(React.Fragment, null,
+                    " ",
+                    lido.semFsrs,
+                    " cart\u00F5es sem FSRS no Anki: estado calculado pelo hist\u00F3rico."),
+                lido.faltando > 0 && React.createElement("span", { style: { color: C.amber } },
+                    " ",
+                    lido.faltando,
+                    " imagens citadas n\u00E3o est\u00E3o no pacote (exporte com m\u00EDdia)."),
+                jaTem > 0 && React.createElement("span", { style: { color: C.amber } },
+                    " ",
+                    jaTem,
+                    " notas j\u00E1 existem aqui e ser\u00E3o substitu\u00EDdas pela vers\u00E3o do arquivo (as revis\u00F5es feitas no app continuam valendo depois do estado importado).")),
+            React.createElement("button", { disabled: ocupado, style: { ...BOTAO, marginTop: 9, width: "100%" }, onClick: gravar }, ocupado ? "Gravando…" : "Importar para o app"))));
+}
+// cartões prontos (ex.: montados pelo Claude): texto + imagens, com as imagens citadas pelo nome original do arquivo
+function ImportarTexto({ concluido }) {
+    const [texto, setTexto] = useState(""), [baralho, setBaralho] = useState(ultimoBaralho()), [imgs, setImgs] = useState([]), [msg, setMsg] = useState("");
+    const arqTexto = useRef(null), arqImg = useRef(null);
+    const cartoes = useMemo(() => lerCartoesTexto(texto), [texto]);
+    const citadas = useMemo(() => new Set(cartoes.flatMap((c) => [...imagensDoHtml(c.frente), ...imagensDoHtml(c.verso)])), [cartoes]);
+    const faltam = [...citadas].filter((n) => !imgs.some((f) => f.name === n));
+    const importar = async () => {
+        try {
+            for (let i = 0; i < imgs.length; i++) {
+                setMsg(`Comprimindo imagens ${i + 1} de ${imgs.length}…`);
+                await Cartoes.guardarMidia(imgs[i].name, await comprimirImagem(imgs[i]));
+            }
+            const agora = Date.now(), b = baralho.trim() || "Meus cartões";
+            await Cartoes.salvarNotas(cartoes.map((c, i) => ({ id: novoId("n"), modelo: numerosOmissao(c.frente).length ? "m_omissao" : "m_basico",
+                campos: [c.frente, c.verso], baralho: c.baralho || b, tags: c.tags, criadaEm: agora + i, origem: "texto", base: {} })));
+            lsSet("estudos:ultimo-baralho", b);
+            setMsg(`${cartoes.length} notas importadas.`);
+            setTexto("");
+            setImgs([]);
+            concluido();
+        }
+        catch (e) {
+            setMsg("Falha: " + (e.message || e));
+        }
+    };
+    return (React.createElement("div", null,
+        React.createElement("div", { style: nota(0) },
+            "Uma nota por linha: frente, TAB, verso (e etiquetas, opcional), ou JSON com frente, verso, baralho e tags. Imagens: ",
+            "<img src=\"nome-do-arquivo.jpg\">",
+            " no texto e os arquivos com o mesmo nome escolhidos abaixo. Texto com ",
+            "{{c1::…}}",
+            " vira omiss\u00E3o de palavras."),
+        React.createElement("div", { style: { display: "flex", gap: 7, marginTop: 9, flexWrap: "wrap" } },
+            React.createElement("button", { style: BOTAO2, onClick: () => arqTexto.current.click() }, "Arquivo de texto"),
+            React.createElement("button", { style: BOTAO2, onClick: () => arqImg.current.click() },
+                "Imagens",
+                imgs.length ? ` (${imgs.length})` : "")),
+        React.createElement("input", { ref: arqTexto, type: "file", accept: ".txt,.tsv,.csv,.json,text/plain,application/json", style: { display: "none" }, onChange: async (e) => { const f = e.target.files[0]; e.target.value = ""; if (f)
+                setTexto(await f.text()); } }),
+        React.createElement("input", { ref: arqImg, type: "file", accept: "image/*", multiple: true, style: { display: "none" }, onChange: (e) => { const fs = [...e.target.files]; e.target.value = ""; setImgs((a) => [...a.filter((x) => !fs.some((f) => f.name === x.name)), ...fs]); } }),
+        React.createElement("textarea", { rows: 4, "aria-label": "Cart\u00F5es em texto", style: { ...CAMPO, marginTop: 8, fontFamily: "monospace", fontSize: 12 }, value: texto, placeholder: "Frente\tVerso\tetiqueta\n<img src=\"1000148443.jpg\"> Qual o achado?\tPneumotórax hipertensivo", onChange: (e) => setTexto(e.target.value) }),
+        React.createElement("label", { style: { ...rotulo, marginTop: 8 } }, "Baralho (quando a linha n\u00E3o diz)"),
+        React.createElement("input", { "aria-label": "Baralho da importa\u00E7\u00E3o", style: { ...CAMPO, marginTop: 5 }, value: baralho, onChange: (e) => setBaralho(e.target.value) }),
+        cartoes.length > 0 && React.createElement("div", { style: nota(8) },
+            cartoes.length,
+            " notas lidas",
+            citadas.size ? ` · ${citadas.size} imagens citadas` : "",
+            faltam.length > 0 && React.createElement("span", { style: { color: C.amber } },
+                " \u00B7 faltam: ",
+                faltam.slice(0, 4).join(", "),
+                faltam.length > 4 ? "…" : "")),
+        msg && React.createElement("div", { style: { ...nota(6), color: /Falha/.test(msg) ? C.red : C.acento } }, msg),
+        React.createElement("button", { disabled: !cartoes.length, style: { ...BOTAO, marginTop: 9, width: "100%", opacity: cartoes.length ? 1 : 0.5 }, onClick: importar },
+            "Importar ",
+            cartoes.length || "",
+            " notas")));
+}
+function AjustesCartoes({ cfg, setCfg }) {
+    const cc = cfgCartoes(cfg);
+    const mudar = (o) => setCfg((c) => ({ ...c, cartoes: { ...cfgCartoes(c), ...o } }));
+    return (React.createElement("div", null,
+        React.createElement("label", { style: { display: "flex", gap: 9, alignItems: "flex-start", fontSize: 13.5, cursor: "pointer" } },
+            React.createElement("input", { type: "checkbox", checked: cc.ativo, onChange: (e) => mudar({ ativo: e.target.checked }), style: { marginTop: 3 } }),
+            React.createElement("span", null,
+                "Usar os flashcards do app nas revis\u00F5es do plano",
+                React.createElement("div", { style: nota(3) }, "Ligado: as revis\u00F5es do plano s\u00E3o conferidas pelos cart\u00F5es daqui (mesma associa\u00E7\u00E3o aula \u2192 baralho da aba Dados) e a leitura do Anki fica desligada."))),
+        React.createElement("label", { style: { ...rotulo, marginTop: 12 } },
+            "Cart\u00F5es novos por dia: ",
+            cc.novosPorDia),
+        React.createElement("input", { "aria-label": "Cart\u00F5es novos por dia", type: "range", min: 0, max: 100, step: 5, value: cc.novosPorDia, style: { width: "100%" }, onChange: (e) => mudar({ novosPorDia: Number(e.target.value) }) }),
+        React.createElement("label", { style: { ...rotulo, marginTop: 10 } },
+            "Reten\u00E7\u00E3o desejada: ",
+            Math.round(cc.retencao * 100),
+            "%"),
+        React.createElement("input", { "aria-label": "Reten\u00E7\u00E3o desejada", type: "range", min: 0.8, max: 0.97, step: 0.01, value: cc.retencao, style: { width: "100%" }, onChange: (e) => mudar({ retencao: Number(e.target.value) }) }),
+        React.createElement("div", { style: nota(4) },
+            "Probabilidade de lembrar no dia da revis\u00E3o. Mais alta: mais revis\u00F5es por dia. 90% \u00E9 o padr\u00E3o do FSRS; acima de 95% a carga cresce depressa. Os intervalos n\u00E3o passam da data da prova (",
+            cfg.dataProva ? fmt(cfg.dataProva) : "não definida",
+            "). Como no Anki, a data de cada revis\u00E3o varia alguns dias (at\u00E9 \u00B115%); aqui a varia\u00E7\u00E3o favorece os dias com mais tempo de estudo pela escala, e dias \u201Csem estudo\u201D n\u00E3o recebem revis\u00F5es.")));
+}
+function PainelCartoes({ cfg, setCfg, estudar, editar }) {
+    const v = useCartoes();
+    const [secao, setSecao] = useState(""), [abertos, setAbertos] = useState(() => new Set()), [st, setSt] = useState(CartoesSync.status);
+    const [msgBackup, setMsgBackup] = useState(""), arqBackup = useRef(null);
+    useEffect(() => CartoesSync.on(setSt), []);
+    const r = useMemo(() => (Cartoes.pronto ? Cartoes.resumo() : null), [v]);
+    const prev = useMemo(() => (Cartoes.pronto ? Cartoes.previsaoMinutos(diaDeEstudo(Date.now()), 7) : {}), [v]);
+    const arvore = useMemo(() => (r ? arvoreBaralhos(r.porBaralho) : null), [r]);
+    if (!Cartoes.pronto)
+        return React.createElement("div", { style: nota(14) }, Cartoes.erro || "Abrindo os cartões…");
+    const total = r.vencidos + r.novosHoje, seg = Cartoes.segundosPorCartao();
+    const alternar = (n) => setAbertos((a) => { const s = new Set(a); if (s.has(n))
+        s.delete(n);
+    else
+        s.add(n); return s; });
+    const ativar = () => { if (!cfgCartoes(cfg).ativo)
+        setCfg((c) => ({ ...c, cartoes: { ...cfgCartoes(c), ativo: true } })); };
+    const exportar = () => baixar("cartoes-backup.json", JSON.stringify({ versao: 1, exportadoEm: hojeISO(),
+        modelos: [...Cartoes.modelos.values()], notas: [...Cartoes.notas.values()], revisoes: Object.fromEntries(Cartoes.revisoes) }));
+    const botaoSecao = (k, l) => React.createElement("button", { key: k, onClick: () => setSecao(secao === k ? "" : k), style: { ...BOTAO2, padding: "7px 11px", fontSize: 12.5, ...(secao === k ? { background: C.acento, color: C.noite } : {}) } }, l);
+    return (React.createElement("div", { style: { paddingTop: 14 } },
+        React.createElement("div", { style: CARTAO },
+            React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "baseline" } },
+                React.createElement("span", { style: { fontFamily: SERIF, fontSize: 18 } }, "Flashcards de hoje"),
+                React.createElement("span", { style: { fontSize: 11.5, color: C.ink2 } }, r.feitosHoje ? `${r.feitosHoje} respostas hoje` : "")),
+            r.total === 0 ? React.createElement("div", { style: nota(6) }, "Nenhum cart\u00E3o ainda. Importe a cole\u00E7\u00E3o do Anki ou crie o primeiro cart\u00E3o.") : React.createElement(React.Fragment, null,
+                React.createElement("div", { style: { display: "flex", gap: 16, marginTop: 8, fontSize: 13 } },
+                    React.createElement("span", null,
+                        React.createElement("b", { style: { color: C.ok, fontSize: 18 } }, r.vencidos),
+                        " revis\u00F5es"),
+                    React.createElement("span", null,
+                        React.createElement("b", { style: { color: C.card, fontSize: 18 } }, r.novosHoje),
+                        " novos"),
+                    React.createElement("span", { style: { color: C.ink2 } },
+                        "~",
+                        fmtMin(Math.round((r.vencidos + r.novosHoje * 3) * seg / 60)))),
+                React.createElement("button", { disabled: !total, style: { ...BOTAO, width: "100%", marginTop: 10, padding: 12, opacity: total ? 1 : 0.5 }, onClick: () => estudar(null, "Todos os baralhos") }, total ? "Estudar" : "Nada para hoje")),
+            React.createElement("div", { style: { display: "flex", gap: 7, marginTop: 10, flexWrap: "wrap" } },
+                React.createElement("button", { style: { ...BOTAO2, padding: "7px 11px", fontSize: 12.5 }, onClick: () => editar(null) }, "Novo cart\u00E3o"),
+                botaoSecao("buscar", "Buscar e editar"),
+                botaoSecao("anki", "Importar do Anki"),
+                botaoSecao("texto", "Importar texto"),
+                botaoSecao("ajustes", "Ajustes")),
+            !cfgCartoes(cfg).ativo && r.total > 0 && React.createElement("div", { style: { ...nota(10), color: C.amber } }, "As revis\u00F5es do plano ainda s\u00E3o conferidas pelo Anki. Para usar os cart\u00F5es daqui: Ajustes \u203A \u201CUsar os flashcards do app\u201D.")),
+        secao && React.createElement("div", { style: { ...CARTAO, marginTop: 10 } },
+            secao === "buscar" && React.createElement(Navegador, { editar: editar }),
+            secao === "anki" && React.createElement(ImportarAnki, { concluido: ativar }),
+            secao === "texto" && React.createElement(ImportarTexto, { concluido: ativar }),
+            secao === "ajustes" && React.createElement(React.Fragment, null,
+                React.createElement(AjustesCartoes, { cfg: cfg, setCfg: setCfg }),
+                React.createElement("div", { style: { display: "flex", gap: 7, marginTop: 14, flexWrap: "wrap" } },
+                    React.createElement("button", { style: BOTAO2, onClick: exportar }, "Exportar cart\u00F5es (JSON, sem imagens)"),
+                    React.createElement("button", { style: BOTAO2, onClick: () => arqBackup.current.click() }, "Restaurar cart\u00F5es"),
+                    React.createElement("input", { ref: arqBackup, type: "file", accept: ".json,application/json", style: { display: "none" }, onChange: async (e) => {
+                            const f = e.target.files[0];
+                            e.target.value = "";
+                            if (!f)
+                                return;
+                            try {
+                                const r = await Cartoes.restaurar(JSON.parse(await f.text()));
+                                setMsgBackup(`Restaurado: ${r.notas} notas novas ou mais recentes, ${r.revisoes} respostas acrescentadas.`);
+                            }
+                            catch (er) {
+                                setMsgBackup("Não foi possível restaurar: " + (er.message || er));
+                            }
+                        } })),
+                msgBackup && React.createElement("div", { style: { ...nota(8), color: /Não foi/.test(msgBackup) ? C.red : C.acento } }, msgBackup),
+                React.createElement("div", { style: nota(6) }, "Restaurar soma ao que j\u00E1 existe: nenhuma nota mais recente nem resposta \u00E9 apagada. As imagens n\u00E3o v\u00E3o no arquivo; v\u00EAm da nuvem."))),
+        r.total > 0 && React.createElement("div", { style: { ...CARTAO, marginTop: 10 } },
+            React.createElement("div", { style: { display: "flex", fontSize: 11.5, color: C.ink2, paddingBottom: 4 } },
+                React.createElement("span", { style: { flex: 1 } }, "Baralhos"),
+                React.createElement("span", { style: { minWidth: 34, textAlign: "right" } }, "rev."),
+                React.createElement("span", { style: { minWidth: 34, textAlign: "right" } }, "novos")),
+            [...arvore.filhos.values()].sort((a, b) => a.rotulo.localeCompare(b.rotulo, "pt-BR", { numeric: true })).map((no) => React.createElement(NoBaralho, { key: no.nome, no: no, nivel: 0, estudar: (n) => estudar(doBaralho(n), n), abertos: abertos, alternar: alternar }))),
+        r.total > 0 && React.createElement("div", { style: { ...CARTAO, marginTop: 10 } },
+            React.createElement("div", { style: { fontSize: 13 } }, "Pr\u00F3ximos 7 dias"),
+            React.createElement("div", { style: { display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 4, marginTop: 8 } }, Array.from({ length: 7 }, (_, i) => {
+                const d = addDays(diaDeEstudo(Date.now()), i);
+                return React.createElement("div", { key: d, style: { textAlign: "center", fontSize: 11.5, color: C.ink2 } },
+                    nomeDia(d).slice(0, 3),
+                    React.createElement("div", { style: { color: C.ink, fontSize: 13, marginTop: 2 } }, prev[d] ? fmtMin(prev[d]) : "–"));
+            })),
+            React.createElement("div", { style: nota(6) },
+                "Tempo previsto (revis\u00F5es que vencem + novos do dia), com ",
+                seg,
+                " s por cart\u00E3o ",
+                Cartoes.revisoes.size ? "pela sua média" : "(estimativa inicial)",
+                ".")),
+        React.createElement("div", { style: { ...nota(10), textAlign: "center" } },
+            r.total,
+            " cart\u00F5es \u00B7 ",
+            Sync.user ? (st === "ligado" ? "sincronizando com a sua conta" : st || "aguardando a conexão") : "só neste aparelho (entre na conta em Dados para sincronizar)")));
+}
+// linha do cartão "Hoje" (aba Semana)
+function LinhaFlashHoje({ dia, estudar }) {
+    const v = useCartoes();
+    const r = useMemo(() => (Cartoes.pronto ? Cartoes.resumo() : null), [v]);
+    if (!r || !r.total)
+        return null;
+    const n = r.vencidos + r.novosHoje, min = Math.round(((r.vencidos + r.novosHoje * 3) * Cartoes.segundosPorCartao()) / 60);
+    return (React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10, marginTop: 9, padding: "8px 10px", background: C.noite, borderRadius: 9 } },
+        React.createElement("div", { style: { flex: 1, fontSize: 12.5, lineHeight: 1.4 } },
+            React.createElement("span", { style: { color: C.rev, fontWeight: 600 } }, "Flashcards"),
+            " ",
+            n ? React.createElement(React.Fragment, null,
+                n,
+                " para hoje \u00B7 ~",
+                fmtMin(Math.max(1, min))) : React.createElement("span", { style: { color: C.ok } }, "em dia"),
+            dia.flash > 0 && React.createElement("div", { style: { fontSize: 11.5, color: C.ink2 } },
+                fmtMin(dia.flash),
+                " reservados no dia para os cart\u00F5es fora das revis\u00F5es do plano")),
+        n > 0 && React.createElement("button", { style: { ...BOTAO, padding: "7px 12px", fontSize: 12.5 }, onClick: estudar }, "Estudar")));
+}
 ReactDOM.createRoot(document.getElementById("raiz")).render(React.createElement(App, null));

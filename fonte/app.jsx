@@ -1,12 +1,13 @@
 const { useState, useEffect, useMemo, useCallback, useRef } = React;
-const APP_VERSION = "1.8.0";
+const APP_VERSION = "2.1.1";
 
 /* ============================================================
-   PLANEJAMENTO DE ESTUDOS — residência 2027
-   Cronograma: MEDPlanner | MEDCURSO 2026 (Notion)
+   PLANEJAMENTO DE ESTUDOS — provas de residência (Unifesp e USP-SP)
+   Cronograma padrão: MEDPlanner | MEDCURSO 2026 (Notion); outro curso entra pelo importador
    Bônus: Estatísticas de Aula Bônus USP-SP e Unifesp (2021-2025)
-   Capacidade medida em PONTOS por semana:
-   aula 5 · bônus 3 · questões 2 · revisão (flashcards) 1
+   Meta semanal em PONTOS: aula 5 · bônus 3 · questões 2 · revisão (flashcards) 1
+   Capacidade: minutos por dia, a partir dos blocos do internato e da escala de cada mês
+   (cada ponto vale "minPorPonto" minutos); sem internato configurado, pontos fixos por semana
    ============================================================ */
 
 // Tema no estilo do Claude em modo noturno: cinzas quentes, texto marfim e acento coral/terracota
@@ -35,6 +36,7 @@ function corDoProgresso(pct) {
 }
 const AREAS = { "CLÍNICA": "#CDBFA8", "CIRURGIA": "#86A9CF", "PEDIATRIA": "#D490AE", "GO": "#A992D4", "PREVENTIVA": "#93BC80" };
 const areaColor = (a) => AREAS[a] || C.ink2;
+const NOME_AREA = { "CLÍNICA": "Clínica", "CIRURGIA": "Cirurgia", "PEDIATRIA": "Pediatria", "GO": "Ginecologia e Obstetrícia", "PREVENTIVA": "Preventiva" };
 
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const parse = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
@@ -43,9 +45,12 @@ const diffDays = (a, b) => Math.round((parse(b) - parse(a)) / 86400000);
 // "hoje" sempre no horário de São Paulo, qualquer que seja o fuso do aparelho
 const FUSO = "America/Sao_Paulo";
 const hojeISO = () => dataISO(Date.now());
+let FMT_ISO = null;   // criar o formatador custa caro: um só para o app inteiro
 function dataISO(ms) {
-  try { return new Intl.DateTimeFormat("en-CA", { timeZone: FUSO, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms)); }
-  catch { return iso(new Date(ms)); }
+  try {
+    if (!FMT_ISO) FMT_ISO = new Intl.DateTimeFormat("en-CA", { timeZone: FUSO, year: "numeric", month: "2-digit", day: "2-digit" });
+    return FMT_ISO.format(new Date(ms));
+  } catch { return iso(new Date(ms)); }
 }
 const fmt = (s) => parse(s).toLocaleDateString("pt-BR", { day: "2-digit", month: "short" });
 const fmtCurto = (s) => parse(s).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
@@ -70,8 +75,8 @@ const CONCLUIDO = 7;
 const TRILHAS = { A: [25, 20, 15, 10, 5], B: [15, 10, 10, 5, 5], C: [10, 10, 5, 5, 5], ND: [10, 10, 5, 5, 5] };
 const qEtapa = (t, e) => (e < 1 ? 0 : (TRILHAS[t] || TRILHAS.ND)[Math.min(e - 1, 4)]);
 
-/* ---------- cronograma ---------- */
-const CRONO = [
+/* ---------- cronograma padrão (MEDCURSO 2026) ---------- */
+const CRONO_PADRAO = [
   ["01","GO","Ciclo menstrual e anticoncepção","A"],["01","CLÍNICA","Glomerulopatias I (nefrítica, GNRP)","C"],
   ["02","GO","Amenorreia e ovário policístico","A"],["02","CLÍNICA","Glomerulopatias II (síndrome nefrótica)","C"],
   ["03","CIRURGIA","Trauma I: avaliação inicial e trauma de tórax","C"],["03","CIRURGIA","Trauma II: abdome, pelve e TCE","A"],
@@ -120,7 +125,7 @@ const CRONO = [
 ];
 
 /* ---------- aulas bônus: [nome, ★USP-SP, ★Unifesp, semanaEstimada] ---------- */
-const BONUS = {
+const BONUS_PADRAO = {
   "01": [["Incongruência de gênero",0,0],["Síndrome pré-menstrual e SDPM",0,0],["Alport",0,0]],
   "03": [["Trauma cervical",0,0],["Trauma abdominal: lesões específicas",1,1],["Lesões de extremidades",0,0],
          ["Trauma diafragmático",1,2,1],["Lesão renal",1,1,1],["Trauma da coluna vertebral e raquimedular",0,2,1]],
@@ -194,8 +199,26 @@ const BONUS = {
   "46": [["Doenças periarticulares",0,1,1]],
 };
 
+/* ---------- curso ativo ----------
+   Sem curso importado, vale o MEDCURSO 2026 acima, com os ids de sempre ("b0", "x01_0"...).
+   Um curso importado traz o próprio cronograma e ids com prefixo próprio, para não se confundir
+   com o progresso do curso anterior (no histórico, nas metas adiadas e na associação do Anki).
+   curso = { id, nome, inicio, crono: [[semana, área, tema, trilha]], bonus: { semana: [[nome, ★USP, ★Unifesp, extra]] } } */
+let CRONO = CRONO_PADRAO, BONUS = BONUS_PADRAO, PREFIXO = "";
+const ordemDe = (crono) => [...new Set(crono.map((c) => Number(c[0])))].sort((a, b) => a - b);
+let ORDEM_SEMANAS = ordemDe(CRONO);
+const cronoDe = (curso) => (curso && Array.isArray(curso.crono) && curso.crono.length ? curso.crono : CRONO_PADRAO);
+const bonusDe = (curso) => (curso && Array.isArray(curso.crono) && curso.crono.length ? curso.bonus || {} : BONUS_PADRAO);
+const prefixoDe = (curso) => (curso && Array.isArray(curso.crono) && curso.crono.length ? curso.id + "_" : "");
+function ativarCurso(curso) {
+  CRONO = cronoDe(curso); BONUS = bonusDe(curso); PREFIXO = prefixoDe(curso);
+  ORDEM_SEMANAS = ordemDe(CRONO);
+  return curso || null;
+}
+const nomeDoCurso = (curso) => (curso && curso.nome) || "MEDCURSO 2026";
+
 const DEFAULT_CFG = {
-  dataProva: "2027-10-24", nomeProva: "Prova alvo (data provisória)",
+  dataProva: "2027-11-28", nomeProva: "Unifesp (data provisória)",
   pontosSemana: 40, tetoAdiado: 0.30, janelaRedistribuicao: 3,
   maxRevisoes: 6, maxBonus: 3,
   fimCronograma: "2026-11-20",     // última aula do extensivo
@@ -209,6 +232,9 @@ const DEFAULT_CFG = {
   bancaFoco: "ambas", incluirBaixaPrioridade: true, semanasAdiamentoBonus: 4,
   ankiMapa: {}, ankiAuto: true,
   provisorio: true,
+  // capacidade por dia: minutos que cada ponto representa e os blocos do internato (null = pontos fixos por semana)
+  minPorPonto: 18,
+  internato: null,      // { inicio: "AAAA-MM-DD", blocos: [{ id, nome, perfil, semanas }], perfis: { id: {...} } }
 };
 
 const KEY = "estudos:v9";
@@ -236,11 +262,10 @@ function seed(cfg, hoje) {
       for (let k = 1; k <= 6; k++) if (diffDays(dataAula, hoje) >= ESCADA[k].dias) ult = k;
       etapa = Math.min(ult + 1, CONCLUIDO);
     }
-    return { id: "b" + i, semana, area, tema, tier, etapa, dataAula };
+    return { id: PREFIXO + "b" + i, semana, area, tema, tier, etapa, dataAula };
   });
 }
-// semanas do extensivo, em ordem (a base do MEDPlanner não tem a 07)
-const ORDEM_SEMANAS = [...new Set(CRONO.map((c) => Number(c[0])))].sort((a, b) => a - b);
+// semanas do curso, em ordem (ORDEM_SEMANAS, junto do curso ativo; a base do MEDCURSO 2026 não tem a 07)
 // posição na lista; uma semana ausente (a 07) conta como a próxima que existe
 const indiceSemana = (n) => { const i = ORDEM_SEMANAS.findIndex((x) => x >= Number(n)); return i < 0 ? ORDEM_SEMANAS.length - 1 : i; };
 const semanaDepoisDe = (n, passos) => {
@@ -248,10 +273,10 @@ const semanaDepoisDe = (n, passos) => {
   return ORDEM_SEMANAS[Math.min(ORDEM_SEMANAS.length - 1, Math.max(0, j))];
 };
 
-const seedBonus = () => {
+const seedBonus = (tabela = BONUS, prefixo = PREFIXO) => {
   const out = [];
-  Object.entries(BONUS).forEach(([semana, l]) => l.forEach(([nome, usp, uni, est], j) =>
-    out.push({ id: "x" + semana + "_" + j, semana, nome, usp, uni, extra: !!est, feito: false })));
+  Object.entries(tabela).forEach(([semana, l]) => l.forEach(([nome, usp, uni, est], j) =>
+    out.push({ id: prefixo + "x" + semana + "_" + j, semana, nome, usp, uni, extra: !!est, feito: false })));
   return out;
 };
 // avança um tema até depois da etapa "ate", guardando o estado anterior de cada etapa pulada
@@ -269,6 +294,161 @@ function voltarBloco(b, et) {
   return h ? { ...b, etapa: et, dataUltima: h.u, dataAula: h.a, hist } : { ...b, etapa: et, hist };
 }
 const pesoBonus = (b, cfg) => cfg.bancaFoco === "usp" ? b.usp : cfg.bancaFoco === "unifesp" ? b.uni : Math.max(b.usp, b.uni);
+
+/* ============================================================
+   INTERNATO — capacidade em minutos por dia
+   Cada bloco do internato tem um perfil (minutos num dia comum, em dia de plantão, no
+   pós-plantão e na folga). A escala do mês marca os dias: pd = plantão diurno, pn = plantão
+   noturno ou de 24 h (o dia seguinte vira pós-plantão), fo = folga, se = sem estudo.
+   Enquanto a escala de um mês não sai, o app desconta os plantões esperados do perfil e
+   planeja com folga de segurança. A meta da semana continua em pontos: minutos ÷ minPorPonto.
+   ============================================================ */
+const PERFIS_PADRAO = {
+  ambulatorio: { nome: "Ambulatório", util: 180, folga: 240, plantao: 30, pos: 90, plantoesSemana: 0 },
+  enfermaria: { nome: "Enfermaria", util: 120, folga: 240, plantao: 30, pos: 60, plantoesSemana: 1 },
+  uti: { nome: "UTI ou pronto-socorro", util: 60, folga: 240, plantao: 20, pos: 45, plantoesSemana: 1 },
+  leve: { nome: "Férias ou estágio leve", util: 300, folga: 300, plantao: 30, pos: 90, plantoesSemana: 0 },
+};
+const MARGEM_SEM_ESCALA = 0.8;
+const MARCAS = { pd: "Plantão diurno", pn: "Plantão noturno ou 24 h", fo: "Folga", se: "Sem estudo" };
+const SEQUENCIA_MARCAS = ["", "pd", "pn", "fo", "se"];
+const TIPO_DIA = { util: "Dia comum", fds: "Fim de semana", pd: "Plantão diurno", pn: "Plantão noturno ou 24 h",
+  pos: "Pós-plantão", fo: "Folga", se: "Sem estudo", fixo: "Capacidade fixa" };
+const perfisDe = (cfg) => {
+  const proprios = (cfg.internato && cfg.internato.perfis) || {}, out = {};
+  [...new Set([...Object.keys(PERFIS_PADRAO), ...Object.keys(proprios)])]
+    .forEach((k) => { out[k] = { ...(PERFIS_PADRAO[k] || PERFIS_PADRAO.enfermaria), ...(proprios[k] || {}) }; });
+  return out;
+};
+// Calendário do 6º ano da EPM/Unifesp 2027 (matriz dos dois blocos, 1º e 2º semestres). Cada rodízio lista o grupo
+// de cada ciclo; os rodízios de meio ciclo trazem [1ª metade, 2ª metade] com o subgrupo. O perfil de carga é uma
+// estimativa inicial (pronto-socorro e UTI pesados; enfermarias médios), para ajustar em Dados › Internato.
+const UNIFESP_2027 = {
+  inicio: "2027-01-04",
+  // [início, início da 2ª metade, fim]
+  ciclos: [["2027-01-04", "2027-01-18", "2027-01-31"], ["2027-02-01", "2027-02-19", "2027-03-07"], ["2027-03-08", "2027-03-22", "2027-04-04"],
+    ["2027-04-05", "2027-04-19", "2027-05-02"], ["2027-05-03", "2027-05-17", "2027-05-30"],
+    ["2027-06-07", "2027-06-21", "2027-07-04"], ["2027-07-05", "2027-07-19", "2027-08-01"], ["2027-08-02", "2027-08-16", "2027-08-29"],
+    ["2027-08-30", "2027-09-20", "2027-10-03"], ["2027-10-04", "2027-10-18", "2027-10-31"]],
+  ferias: ["2027-05-31", "2027-06-06"],
+  rodizios: [
+    ["Anestesiologia, Dor e Medicina Intensiva", "uti", "AEDCB" + "FJIHG"],
+    ["Emergências Cirúrgicas e Atendimento Pré-Hospitalar", "uti", "BAEDC" + "GFJIH"],
+    ["Atenção Integral ao Idoso (Geriatria e Cuidados Paliativos)", "enfermaria", "CBAED" + "HGFJI"],
+    ["Emergências Clínicas", "uti", "DCBAE" + "IHGFJ"],
+    ["Emergências Cardiovasculares", "uti", "E1E2 D1D2 C1C2 B1B2 A1A2 J1J2 I1I2 H1H2 G1G2 F1F2"],
+    ["Pronto-Socorro de Neurologia", "uti", "E2E1 D2D1 C2C1 B2B1 A2A1 J2J1 I2I1 H2H1 G2G1 F2F1"],
+    ["Emergências Ortopédicas e Traumatológicas", "uti", "F1F2 J1J2 I1I2 H1H2 G1G2 A1A2 E1E2 D1D2 C1C2 B1B2"],
+    ["Neurocirurgia", "enfermaria", "F2F1 J2J1 I2I1 H2H1 G2G1 A2A1 E2E1 D2D1 C2C1 B2B1"],
+    ["Emergências Pediátricas", "uti", "GFJIH" + "BAEDC"],
+    ["Enfermaria de Pediatria", "enfermaria", "HGFJI" + "CBAED"],
+    ["Pediatria Neonatal", "enfermaria", "IHGFJ" + "DCBAE"],
+    ["Obstetrícia", "enfermaria", "JIHGF" + "EDCBA"],
+  ],
+};
+// blocos do internato de um grupo (A a J) e subgrupo (1 ou 2), em ordem, com as férias de junho
+function blocosUnifesp2027(grupo, sub) {
+  const g = String(grupo).toUpperCase(), sg = g + sub, dias = (a, b) => diffDays(a, b) + 1, out = [];
+  const add = (nome, perfil, ini, fim) => out.push({ id: "u" + out.length, nome, perfil, semanas: dias(ini, fim) / 7, ini });
+  UNIFESP_2027.ciclos.forEach(([ini, meio, fim], c) => {
+    if (c === 5) add("Férias", "leve", UNIFESP_2027.ferias[0], UNIFESP_2027.ferias[1]);
+    UNIFESP_2027.rodizios.forEach(([nome, perfil, seq]) => {
+      if (seq.includes(" ")) {
+        const [m1, m2] = [seq.split(" ")[c].slice(0, 2), seq.split(" ")[c].slice(2)];
+        if (m1 === sg) add(nome, perfil, ini, addDays(meio, -1));
+        if (m2 === sg) add(nome, perfil, meio, fim);
+      } else if (seq[c] === g) add(nome, perfil, ini, fim);
+    });
+  });
+  return out.sort((a, b) => (a.ini < b.ini ? -1 : 1)).map(({ ini, ...b }) => b);
+}
+// blocos com as datas calculadas: cada um começa no dia seguinte ao fim do anterior
+function blocosInternato(cfg) {
+  const it = cfg.internato;
+  if (!it || !it.inicio || !Array.isArray(it.blocos)) return [];
+  let d = it.inicio;
+  return it.blocos.map((b) => {
+    const dias = Math.max(1, Math.round((Number(b.semanas) || 1) * 7));
+    const ini = d, fim = addDays(d, dias - 1); d = addDays(fim, 1);
+    return { ...b, ini, fim };
+  });
+}
+const mesConfirmado = (escala, data) => !!(escala && escala[data.slice(0, 7)]);
+// minutos disponíveis num dia e o motivo
+function infoDia(data, cfg, escala = {}, blocosInt = blocosInternato(cfg)) {
+  const marca = escala[data] || "", anterior = escala[addDays(data, -1)];
+  const bl = blocosInt.find((b) => b.ini <= data && data <= b.fim) || null;
+  if (!bl) {
+    // fora do internato: os pontos fixos da semana, divididos igualmente pelos 7 dias
+    const base = (cfg.pontosSemana * cfg.minPorPonto) / 7;
+    return { data, min: marca === "se" ? 0 : base, tipo: marca === "se" ? "se" : "fixo", marca, bloco: null, provisorio: false };
+  }
+  const p = perfisDe(cfg)[bl.perfil] || PERFIS_PADRAO.enfermaria;
+  const dow = parse(data).getDay(), fds = dow === 0 || dow === 6;
+  let tipo, min;
+  if (marca === "se") { tipo = "se"; min = 0; }
+  else if (marca === "pd" || marca === "pn") { tipo = marca; min = p.plantao; }
+  else if (marca === "fo") { tipo = "fo"; min = p.folga; }
+  else if (anterior === "pn") { tipo = "pos"; min = p.pos; }
+  else { tipo = fds ? "fds" : "util"; min = fds ? p.folga : p.util; }
+  let provisorio = false;
+  if (!marca && tipo !== "pos" && !mesConfirmado(escala, data) && p.plantoesSemana > 0) {
+    // escala ainda não saiu: desconta, espalhado pela semana, o que os plantões esperados tiram (o dia e o pós)
+    const perda = (p.plantoesSemana * Math.max(0, 2 * p.util - p.plantao - p.pos)) / 7;
+    min = Math.max(0, (min - perda) * MARGEM_SEM_ESCALA);
+    provisorio = true;
+  }
+  return { data, min: Math.round(min), tipo, marca, bloco: bl, provisorio };
+}
+// os 7 dias de uma semana (sábado a sexta) e a capacidade dela em pontos
+function capacidadeSemana(seg, cfg, escala = {}, blocosInt = blocosInternato(cfg)) {
+  const dias = Array.from({ length: 7 }, (_, i) => infoDia(addDays(seg, i), cfg, escala, blocosInt));
+  const f = fatorCarga(seg, cfg);
+  // sem internato nem marcas na semana: exatamente a capacidade fixa de antes
+  const fixa = dias.every((d) => !d.bloco && !d.marca);
+  const minutos = dias.reduce((a, d) => a + d.min, 0);
+  const cap = fixa ? Math.max(3, Math.round(cfg.pontosSemana * f))
+    : Math.max(minutos > 0 ? 1 : 0, Math.round((minutos / Math.max(1, cfg.minPorPonto)) * f));
+  return { dias, cap, f, minutos: Math.round(minutos * f), provisoria: dias.some((d) => d.provisorio) };
+}
+const minutosItem = (it, cfg) => Math.round((it.peso || 0) * cfg.minPorPonto);
+
+// Plano do dia: distribui o que falta da meta da semana pelos dias que restam, sem passar dos minutos de cada um.
+// Cada item vai para o primeiro dia em que cabe; as questões pós-aula, nunca antes da própria aula. O que não cabe
+// em dia nenhum fica no dia com mais folga, marcado como excedente. Hoje desconta o que já foi feito hoje.
+// reserva: minutos de flashcards previstos por dia (fora das revisões do plano), descontados do tempo de cada dia
+function planoDosDias(sem, cfg, escala, hoje, regSemana, reserva = null) {
+  if (!sem) return [];
+  const blocosInt = blocosInternato(cfg);
+  const fim = addDays(sem.seg, 6), f = fatorCarga(sem.seg, cfg);
+  const s = regSemana || { planejados: [], feitos: [], dia: {} };
+  const feitos = new Set(s.feitos || []), quando = s.dia || {};
+  const feitoHoje = (s.planejados || []).filter((p) => feitos.has(p.id) && quando[p.id] === hoje)
+    .reduce((a, p) => a + Math.round((p.peso || 0) * cfg.minPorPonto), 0);
+  const dias = [];
+  for (let d = hoje < sem.seg ? sem.seg : hoje; d <= fim; d = addDays(d, 1)) {
+    const info = infoDia(d, cfg, escala, blocosInt), cap = Math.round(info.min * f), flash = Math.min(cap, (reserva && reserva[d]) || 0);
+    dias.push({ ...info, cap, flash, livre: (d === hoje ? cap - feitoHoje : cap) - flash, feitoHoje: d === hoje ? feitoHoje : 0, itens: [] });
+  }
+  if (!dias.length) return dias;
+  const diaDoItem = new Map();
+  sem.itens.filter((it) => !feitos.has(it.id)).forEach((it) => {
+    const m = minutosItem(it, cfg);
+    // questões da aula desta semana: no mesmo dia da aula ou depois
+    const aula = it.tipo === "questoes" && it.etapaItem === 1 ? diaDoItem.get(it.blocoId + ":0") : undefined;
+    const de = aula === undefined ? 0 : aula;
+    let k = dias.findIndex((x, i) => i >= de && x.livre >= m);
+    let excede = false;
+    if (k < 0) {
+      excede = true; k = de;
+      dias.forEach((x, i) => { if (i >= de && x.livre > dias[k].livre) k = i; });
+    }
+    dias[k].itens.push({ ...it, minutos: m, excede });
+    dias[k].livre -= m;
+    diaDoItem.set(it.id, k);
+  });
+  return dias;
+}
 
 /* ============================================================
    MOTOR — capacidade em pontos, alocação semanal
@@ -289,9 +469,12 @@ function vencimento(b, e, hoje) {
 
 // jaFeito: pontos e quantidades já cumpridos na semana atual, que continuam ocupando a capacidade dela
 // manter: assuntos que você escolheu manter na semana atual (entram nela logo depois das aulas da semana)
-function construir(blocos, bonus, cfg, hoje, adiados, fora = new Set(), bonusAdiado = {}, jaFeito = null, manter = null) {
+function construir(blocos, bonus, cfg, hoje, adiados, fora = new Set(), bonusAdiado = {}, jaFeito = null, manter = null, escala = {}) {
   const seg0 = sabado(hoje);
   const nAdi = (id) => adiados[id] || 0;
+  const blocosInt = blocosInternato(cfg);
+  // curso que ainda não começou: a semana 1 cai na semana do início, não na atual
+  const espera = cfg.semanaBaseSeg && cfg.semanaBaseSeg > seg0 ? Math.round(diffDays(seg0, cfg.semanaBaseSeg) / 7) : 0;
 
   const aulas = [], questoes = [], revisoes = [];
   const mk = (b, e, extra) => ({ ...b, id: b.id + ":" + e, blocoId: b.id, etapaItem: e,
@@ -330,14 +513,14 @@ function construir(blocos, bonus, cfg, hoje, adiados, fora = new Set(), bonusAdi
   // cada aula pertence à sua semana do extensivo; as pendentes de semanas anteriores caem na semana 0
   const idxSemana = indiceSemana;
   const baseIdx = idxSemana(cfg.semanaAtual);
-  const alvoDaAula = (b) => Math.max(0, idxSemana(b.semana) - baseIdx);
+  const alvoDaAula = (b) => Math.max(0, idxSemana(b.semana) - baseIdx) + espera;
 
   const semanas = [];
   const bucket = (i) => {
     while (semanas.length <= i) {
       const seg = addDays(seg0, 7 * semanas.length);
-      const f = fatorCarga(seg, cfg);
-      semanas.push({ seg, cap: Math.max(3, Math.round(cfg.pontosSemana * f)), fator: f,
+      const c = capacidadeSemana(seg, cfg, escala, blocosInt), f = c.f;
+      semanas.push({ seg, cap: c.cap, fator: f, minutos: c.minutos, provisoria: c.provisoria,
         maxRev: Math.max(1, Math.round(cfg.maxRevisoes * f)), maxBns: Math.max(1, Math.round(cfg.maxBonus * f)),
         itens: [], pontos: 0, pAdi: 0, nRev: 0, nBns: 0 });
     }
@@ -355,7 +538,8 @@ function construir(blocos, bonus, cfg, hoje, adiados, fora = new Set(), bonusAdi
     if (it.tipo === "revisao") b.nRev++; if (it.tipo === "bonus") b.nBns++;
     return i;
   };
-  const cabe = (b, it, adi) => ((b.pontos === 0 && !b.itens.length) || b.pontos + it.peso <= b.cap + 0.01)
+  // semana sem nenhum minuto (só dias sem estudo) não recebe nada; as aulas da própria semana entram mesmo assim
+  const cabe = (b, it, adi) => b.cap > 0 && ((b.pontos === 0 && !b.itens.length) || b.pontos + it.peso <= b.cap + 0.01)
     // metas adiadas: até o teto da semana, mas sempre ao menos uma (uma aula de 5 pts nunca fica sem lugar)
     && (!adi || b.pAdi === 0 || b.pAdi + it.peso <= b.cap * cfg.tetoAdiado + 0.01)
     && (it.tipo !== "revisao" || b.nRev < b.maxRev) && (it.tipo !== "bonus" || b.nBns < b.maxBns);
@@ -370,12 +554,14 @@ function construir(blocos, bonus, cfg, hoje, adiados, fora = new Set(), bonusAdi
   // bônus trocada só volta a partir da data escolhida, inclusive quando também estava entre as adiadas
   const voltaBonus = (it) => { const ate = it.tipo === "bonus" && bonusAdiado[it.id];
     return ate ? Math.max(0, Math.ceil(diffDays(seg0, ate) / 7)) : 0; };
-  const min0 = (it) => Math.max(fora.has(it.id) ? 1 : 0, voltaBonus(it),
+  // num curso importado, a bônus só entra a partir da semana em que é liberada (no MEDCURSO 2026, já todas liberadas)
+  const liberacao = (it) => (PREFIXO && it.tipo === "bonus" ? alvoDaAula(it) : 0);
+  const min0 = (it) => Math.max(fora.has(it.id) ? 1 : 0, voltaBonus(it), liberacao(it),
     it.tipo === "questoes" && it.etapaItem === 1 ? alvoDaAula(it) : 0);
   // pode ser mantido na semana atual: não é aula de semana futura (essas já têm semana), nem questões
   // antes da aula, nem bônus que você trocou. Questões de uma aula ainda não vista dependem dela (ver pares).
   const aulaDoPar = new Map(aulas.map((a) => [a.par.id, a]));
-  const podeFixar = (it) => !fora.has(it.id) && !(it.tipo === "aula" && idxSemana(it.semana) - baseIdx > 0)
+  const podeFixar = (it) => !fora.has(it.id) && !(it.tipo === "aula" && alvoDaAula(it) > 0) && liberacao(it) === 0
     && voltaBonus(it) === 0 && !(it.tipo === "questoes" && it.etapaItem === 1 && alvoDaAula(it) > 0)
     && (!aulaDoPar.has(it.id) || podeFixar(aulaDoPar.get(it.id)));
   const fixados = new Set();
@@ -444,27 +630,34 @@ function paraNuvem(st) {
   st.blocos.forEach((b) => { blocos[b.id] = { etapa: b.etapa, dataAula: b.dataAula || null, dataUltima: b.dataUltima || null, hist: b.hist || {} }; });
   const bonus = {};
   st.bonus.forEach((x) => { bonus[x.id] = !!x.feito; });
+  // o curso importado vai como texto: o Firestore não aceita listas dentro de listas, e assim ele é sempre
+  // substituído inteiro (mesclar dois cronogramas não faz sentido)
   return { cfg: st.cfg, blocos, bonus, registro: st.registro, adiados: st.adiados, excluidos: st.excluidos,
-    anki: st.anki || {}, bonusAdiado: st.bonusAdiado || {} };
+    anki: st.anki || {}, bonusAdiado: st.bonusAdiado || {}, escala: st.escala || {}, questoes: st.questoes || {},
+    curso: st.curso ? JSON.stringify(st.curso) : null };
 }
-// formato da nuvem -> estado do app (dados fixos vêm do código)
+const lerCurso = (v) => { if (!v) return null; if (typeof v === "object") return v;
+  try { const c = JSON.parse(v); return c && Array.isArray(c.crono) && c.crono.length ? c : null; } catch { return null; } };
+// formato da nuvem -> estado do app (o cronograma vem do curso gravado ou, sem ele, do código)
 function daNuvem(d) {
   const cfg = { ...DEFAULT_CFG, ...(d.cfg || {}) };
+  const curso = lerCurso(d.curso), px = prefixoDe(curso);
   const rb = d.blocos || {};
-  const blocos = CRONO.map(([semana, area, tema, tier], i) => {
-    const id = "b" + i, r = rb[id] || {};
+  const blocos = cronoDe(curso).map(([semana, area, tema, tier], i) => {
+    const id = px + "b" + i, r = rb[id] || {};
     return { id, semana, area, tema, tier, etapa: r.etapa ?? 0, dataAula: r.dataAula ?? null, dataUltima: r.dataUltima ?? null, hist: r.hist || {} };
   });
   const rx = d.bonus || {};
-  const bonus = seedBonus().map((x) => ({ ...x, feito: !!rx[x.id] }));
+  const bonus = seedBonus(bonusDe(curso), px).map((x) => ({ ...x, feito: !!rx[x.id] }));
   const registro = {};
   Object.entries(d.registro || {}).forEach(([k, r]) => {
-    registro[k] = { planejados: r.planejados || [], feitos: r.feitos || [], fechada: !!r.fechada, auto: r.auto || {}, manual: r.manual || {} };
+    registro[k] = { planejados: r.planejados || [], feitos: r.feitos || [], fechada: !!r.fechada, auto: r.auto || {}, manual: r.manual || {},
+      dia: r.dia || {} };
     BANDEIRAS.forEach((f) => { if (r[f] !== undefined) registro[k][f] = r[f]; });
     if (Array.isArray(r.manter)) registro[k].manter = r.manter;
   });
   return { cfg, blocos, bonus, registro, adiados: d.adiados || {}, excluidos: d.excluidos || {},
-    anki: d.anki || {}, bonusAdiado: d.bonusAdiado || {} };
+    anki: d.anki || {}, bonusAdiado: d.bonusAdiado || {}, escala: d.escala || {}, questoes: d.questoes || {}, curso };
 }
 // comparação independente da ordem das chaves (a nuvem devolve os campos em outra ordem)
 const estavel = (v) => v && typeof v === "object"
@@ -472,7 +665,9 @@ const estavel = (v) => v && typeof v === "object"
     : "{" + Object.keys(v).sort().filter((k) => v[k] !== undefined).map((k) => JSON.stringify(k) + ":" + estavel(v[k])).join(",") + "}")
   : JSON.stringify(v === undefined ? null : v);
 const igual = (a, b) => estavel(a) === estavel(b);
-const BANDEIRAS = ["bonusPerguntado", "revisar", "manterPerguntado"];   // marcas simples de cada semana do registro
+// marcas simples de cada semana do registro (meta0: pontos da meta quando a semana começou)
+const BANDEIRAS = ["bonusPerguntado", "revisar", "manterPerguntado", "meta0"];
+const MAPAS_REGISTRO = ["auto", "manual", "dia"];   // mapas id → valor dentro de cada semana (dia: data em que foi feito)
 
 // diferença entre dois estados em formato de nuvem -> patch para setDoc(merge)
 // devolve um patch, ou uma lista de patches quando um campo precisa de duas gravações (remover e acrescentar)
@@ -488,8 +683,9 @@ function diferenca(ant, nov, F) {
       put(nome, id, vb[id] === undefined ? F.deleteField() : vb[id]);
     });
   };
-  ["cfg", "adiados", "bonusAdiado"].forEach((m) => difMapa(m, true));
+  ["cfg", "adiados", "bonusAdiado", "escala", "questoes"].forEach((m) => difMapa(m, true));
   ["blocos", "bonus", "anki"].forEach((m) => difMapa(m, false));
+  if ((ant.curso || null) !== (nov.curso || null)) { p.curso = nov.curso || null; n++; }
   Object.keys(nov.excluidos).forEach((k) => {
     const a = ant.excluidos[k] || [], b = nov.excluidos[k] || [];
     const add = b.filter((x) => !a.includes(x));
@@ -497,7 +693,7 @@ function diferenca(ant, nov, F) {
   });
   Object.keys(nov.registro).forEach((k) => {
     const a = ant.registro[k], b = nov.registro[k], r = {};
-    const mapas = (x, y) => ["auto", "manual"].forEach((m) => {
+    const mapas = (x, y) => MAPAS_REGISTRO.forEach((m) => {
       const va = (x && x[m]) || {}, vb = y[m] || {}, sub = {};
       Object.keys({ ...va, ...vb }).forEach((id) => { if (!igual(va[id], vb[id])) sub[id] = vb[id] === undefined ? F.deleteField() : vb[id]; });
       if (Object.keys(sub).length) r[m] = sub;
@@ -523,7 +719,8 @@ function diferenca(ant, nov, F) {
   if (!n) return null;
   return depois.length ? [p, ...depois.map(([k, v]) => ({ registro: { [k]: { feitos: v } } }))] : p;
 }
-const VAZIO_NUVEM = { cfg: {}, blocos: {}, bonus: {}, registro: {}, adiados: {}, excluidos: {}, anki: {}, bonusAdiado: {} };
+const VAZIO_NUVEM = { cfg: {}, blocos: {}, bonus: {}, registro: {}, adiados: {}, excluidos: {}, anki: {}, bonusAdiado: {},
+  escala: {}, questoes: {}, curso: null };
 
 const Sync = {
   status: "local", user: null, erro: "", pendente: false,
@@ -961,6 +1158,147 @@ const ABRIR_ANKIDROID = "intent:#Intent;action=android.intent.action.MAIN;catego
 const horaCurta = (ms) => new Date(ms).toLocaleString("pt-BR", { timeZone: FUSO, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 /* ============================================================
+   IMPORTADOR DE CRONOGRAMA — CSV (exportação do Notion) ou JSON
+   Colunas reconhecidas pelo nome: semana, área, aula (principal), aulas bônus, trilha.
+   Estrelas das bônus e trilha das aulas vêm do MEDCURSO 2026 quando o título é o mesmo
+   (ou quase); o que não tiver correspondência entra sem estrelas e com trilha "ND".
+   ============================================================ */
+const normal = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+// CSV com aspas, quebras de linha dentro de aspas e separador , ; ou tab (detectado na 1ª linha)
+function lerTabela(texto, sepForcado = null) {
+  const t = String(texto || "").replace(/^\uFEFF/, "");
+  const primeira = t.split(/\r?\n/)[0] || "";
+  const sep = sepForcado || [",", ";", "\t"].map((c) => [c, primeira.split(c).length]).sort((a, b) => b[1] - a[1])[0][0];
+  const linhas = []; let campo = "", linha = [], aspas = false;
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (aspas) {
+      if (ch === '"') { if (t[i + 1] === '"') { campo += '"'; i++; } else aspas = false; }
+      else campo += ch;
+    } else if (ch === '"' && campo === "") aspas = true;
+    else if (ch === sep) { linha.push(campo); campo = ""; }
+    else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && t[i + 1] === "\n") i++;
+      linha.push(campo); campo = ""; if (linha.some((c) => c.trim())) linhas.push(linha); linha = [];
+    } else campo += ch;
+  }
+  linha.push(campo); if (linha.some((c) => c.trim())) linhas.push(linha);
+  return linhas;
+}
+const areaDeTexto = (s) => {
+  const t = normal(s);
+  if (!t) return null;
+  if (/gineco|obstet|\bgo\b|^go$/.test(t)) return "GO";
+  if (/pediat/.test(t)) return "PEDIATRIA";
+  if (/cirurg/.test(t)) return "CIRURGIA";
+  if (/prevent|coletiva|epidemio/.test(t)) return "PREVENTIVA";
+  if (/clinic/.test(t)) return "CLÍNICA";
+  return null;
+};
+// semelhança entre títulos: fração das palavras de cada um encontradas no outro (as duas precisam ser altas)
+function semelhanca(a, b) {
+  const A = [...new Set(tokens(a))], B = [...new Set(tokens(b))];
+  if (!A.length || !B.length) return normal(a) === normal(b) ? 1 : 0;
+  const ra = A.filter((x) => B.some((y) => mesmo(x, y))).length / A.length;
+  const rb = B.filter((y) => A.some((x) => mesmo(x, y))).length / B.length;
+  // um título inteiro dentro do outro ("Abordagem laparoscópica" × "Hérnias: abordagem laparoscópica") também vale,
+  // desde que o menor tenha ao menos duas palavras (uma palavra só, como "Miscelânea", é vaga demais)
+  const contido = (ra === 1 || rb === 1) && Math.min(A.length, B.length) >= 2 ? 0.8 : 0;
+  return Math.max(Math.min(ra, rb), contido);
+}
+function melhorCorrespondencia(nome, lista, pegar) {
+  let melhor = null, nota = 0;
+  lista.forEach((x) => { const s = semelhanca(nome, pegar(x)); if (s > nota) { nota = s; melhor = x; } });
+  return nota >= 0.75 ? melhor : null;
+}
+const BONUS_2026 = Object.values(BONUS_PADRAO).flat();
+// tira links do Notion, emojis e estrelas de destaque (ex.: "🌟 Triagem Neonatal 🌟")
+const limparTitulo = (s) => String(s || "").replace(/\s*\(https?:[^)]*\)/g, "")
+  .replace(/[\p{Extended_Pictographic}\u2605\u2606\uFE0F]/gu, "").replace(/\s+/g, " ").trim();
+const VAZIOS = new Set(["-", "–", "—", "nenhuma", "nenhum", "n/a", "na", "nao ha", "sem bonus"]);
+// bônus numa célula: uma por linha (ou separadas por ";"); vírgulas só separam se os pedaços forem bônus conhecidas
+function separarBonus(cel) {
+  const partes = String(cel || "").split(/\r?\n|;|\s\|\s/).map(limparTitulo).filter((p) => p && !VAZIOS.has(normal(p)));
+  return partes.flatMap((p) => {
+    if (!p.includes(",")) return [p];
+    const pedacos = p.split(/\s*,\s*/).filter(Boolean);
+    const conhecidos = pedacos.filter((x) => melhorCorrespondencia(x, BONUS_2026, (b) => b[0])).length;
+    return conhecidos >= Math.ceil(pedacos.length / 2) ? pedacos : [p];
+  });
+}
+// texto do arquivo -> { curso, resumo } ou { erro }
+function montarCurso(texto, { nome, inicio }) {
+  let aulas = [], bonusLista = [];
+  const bruto = String(texto || "").trim();
+  if (!bruto) return { erro: "Arquivo vazio." };
+  if (bruto[0] === "{" || bruto[0] === "[") {
+    let j; try { j = JSON.parse(bruto); } catch { return { erro: "JSON inválido." }; }
+    if (Array.isArray(j)) j = { aulas: j };
+    if (Array.isArray(j.crono)) aulas = j.crono.map(([semana, area, tema, tier]) => ({ semana, area, tema, tier }));
+    else aulas = (j.aulas || []).map((a) => ({ semana: a.semana, area: a.area, tema: a.tema || a.aula || a.titulo, tier: a.trilha || a.tier }));
+    if (j.bonus && !Array.isArray(j.bonus)) Object.entries(j.bonus).forEach(([s, l]) => l.forEach(([n, u, f, e]) => bonusLista.push({ semana: s, nome: n, usp: u, uni: f, extra: e })));
+    else (j.bonus || []).forEach((b) => bonusLista.push({ semana: b.semana, nome: b.nome, usp: b.usp, uni: b.unifesp ?? b.uni, extra: b.extra }));
+    if (!nome && j.nome) nome = j.nome;
+    if (!inicio && j.inicio) inicio = j.inicio;
+  } else {
+    const linhas = lerTabela(bruto);
+    if (linhas.length < 2) return { erro: "A tabela precisa de um cabeçalho e ao menos uma linha." };
+    const cab = linhas[0].map(normal);
+    const col = (...padroes) => cab.findIndex((c) => padroes.some((p) => p.test(c)));
+    const cSem = col(/^semana$/, /semana/), cArea = col(/^area$/, /grande area/, /area/, /especialidade/);
+    const cBon = col(/bonus/);
+    const cAula = col(/aula principal/, /^aula$/, /^aulas?$/, /^tema$/, /titulo/, /^nome$/, /^name$/, /aula(?!.*bonus)/);
+    const cTier = col(/trilha/, /^tier$/, /prioridade/, /questoes/);
+    if (cSem < 0 || cAula < 0) return { erro: "Não encontrei as colunas de semana e de aula no cabeçalho." };
+    linhas.slice(1).forEach((l) => {
+      const n = (String(l[cSem] || "").match(/\d+/) || [])[0];
+      if (!n) return;
+      const semana = String(Number(n)).padStart(2, "0");
+      const area = cArea >= 0 ? l[cArea] : "";
+      // uma aula por linha da tabela; linhas seguintes da célula são anotações (ex.: "Dever de casa: ...")
+      const tema = String(l[cAula] || "").split(/\r?\n/).map(limparTitulo).find((x) => x && !VAZIOS.has(normal(x)));
+      if (tema) aulas.push({ semana, area, tema, tier: cTier >= 0 ? l[cTier] : "" });
+      if (cBon >= 0) separarBonus(l[cBon]).forEach((b) => bonusLista.push({ semana, nome: b }));
+    });
+  }
+  aulas = aulas.filter((a) => a.tema && String(a.semana || "").match(/\d/))
+    .map((a) => ({ ...a, semana: String(Number(String(a.semana).match(/\d+/)[0])).padStart(2, "0") }));
+  if (!aulas.length) return { erro: "Nenhuma aula reconhecida." };
+  const vistos = new Set();
+  aulas = aulas.filter((a) => { const k = a.semana + "|" + normal(a.tema); if (vistos.has(k)) return false; vistos.add(k); return true; })
+    .sort((a, b) => Number(a.semana) - Number(b.semana));
+  let semArea = 0, trilhaHerdada = 0, comEstrelas = 0;
+  const crono = aulas.map((a) => {
+    const igual = melhorCorrespondencia(a.tema, CRONO_PADRAO, (c) => TITULO_ORIGINAL[c[2]] ? c[2] + " " + TITULO_ORIGINAL[c[2]] : c[2]);
+    let area = areaDeTexto(a.area) || (igual ? igual[1] : null);
+    if (!area) { area = "CLÍNICA"; semArea++; }
+    // trilha: letra (A, B, C) ou a sequência de questões do MEDPlanner ("25-20-15-10-5" = A)
+    let tier = String(a.tier || "").trim().toUpperCase();
+    const seq = tier.replace(/\s/g, ""); const porSeq = Object.keys(TRILHAS).find((k) => k !== "ND" && TRILHAS[k].join("-") === seq);
+    if (porSeq) tier = porSeq;
+    if (!TRILHAS[tier]) { tier = igual ? igual[3] : "ND"; if (igual) trilhaHerdada++; }
+    return [a.semana, area, a.tema, tier];
+  });
+  const bonus = {};
+  const vistasB = new Set();
+  bonusLista.forEach((b) => {
+    const s = String(Number(String(b.semana).match(/\d+/)[0])).padStart(2, "0"), nomeB = limparTitulo(b.nome);
+    if (!nomeB || vistasB.has(s + "|" + normal(nomeB))) return; vistasB.add(s + "|" + normal(nomeB));
+    let usp = Number(b.usp), uni = Number(b.uni), extra = b.extra ? 1 : 0;
+    if (!(usp >= 0 && usp <= 3 && uni >= 0 && uni <= 3) || b.usp === undefined) {
+      const ref = melhorCorrespondencia(nomeB, BONUS_2026, (x) => x[0]);
+      usp = ref ? ref[1] : 0; uni = ref ? ref[2] : 0; extra = ref && ref[3] ? 1 : 0;
+    }
+    if (usp > 0 || uni > 0) comEstrelas++;
+    (bonus[s] ||= []).push(extra ? [nomeB, usp, uni, 1] : [nomeB, usp, uni]);
+  });
+  const nomeFinal = String(nome || "").trim() || "Curso importado";
+  const curso = { id: "c" + Date.now().toString(36), nome: nomeFinal, inicio: inicio || hojeISO(), crono, bonus };
+  const nBonus = Object.values(bonus).reduce((a, l) => a + l.length, 0);
+  return { curso, resumo: { semanas: ordemDe(crono).length, aulas: crono.length, bonus: nBonus, comEstrelas, semArea, trilhaHerdada } };
+}
+
+/* ============================================================
    ATUALIZAÇÃO — service worker + version.json
    ============================================================ */
 const Atualizador = {
@@ -1009,6 +1347,12 @@ function useHoje() {
   return h;
 }
 const paraRegistro = (i) => ({ id: i.id, tipo: i.tipo, tema: i.tema, rotulo: i.rotulo, peso: i.peso, semana: i.semana });
+// baixa um arquivo de texto (backup, CSV); em navegador que não permite, não faz nada
+function baixar(nome, texto) {
+  try { const b = new Blob([texto], { type: "text/plain;charset=utf-8" }); const a = document.createElement("a");
+    a.href = URL.createObjectURL(b); a.download = nome; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000); } catch {}
+}
 
 /* ============================================================ */
 function App() {
@@ -1021,6 +1365,9 @@ function App() {
   const [excluidos, setExcluidos] = useState({});
   const [anki, setAnki] = useState({});
   const [bonusAdiado, setBonusAdiado] = useState({});
+  const [escala, setEscala] = useState({});        // marcas da escala por dia e meses com escala lançada
+  const [questoes, setQuestoes] = useState({});    // registro de questões: id → { em, blocoId, tema, area, banca, feitas, acertos }
+  const [curso, setCurso] = useState(null);        // curso importado (null = MEDCURSO 2026, do código)
   const [aba, setAba] = useState("semana");
   const hoje = useHoje();
   const segAtual = sabado(hoje);
@@ -1028,22 +1375,29 @@ function App() {
   const sync = useSync();
   const temAtualizacao = useAtualizacao();
   const atual = useRef(null);
-  atual.current = { blocos, bonus, cfg, registro, adiados, excluidos, anki, bonusAdiado };
+  const ankiRef = useRef({});   // contagens por aula em uso (Anki ou flashcards do app), para os callbacks
+  atual.current = { blocos, bonus, cfg, registro, adiados, excluidos, anki, bonusAdiado, escala, questoes, curso };
 
   const aplicarEstado = useCallback((d) => {
+    ativarCurso(d.curso || null);
+    setCurso(d.curso || null);
     setCfg(d.cfg); setBlocos(d.blocos); setBonus(d.bonus);
     setRegistro(d.registro); setAdiados(d.adiados); setExcluidos(d.excluidos); setAnki(d.anki || {});
-    setBonusAdiado(d.bonusAdiado || {});
+    setBonusAdiado(d.bonusAdiado || {}); setEscala(d.escala || {}); setQuestoes(d.questoes || {});
   }, []);
 
   useEffect(() => {
     (async () => {
       const d = await load(KEY, null);
       const c = { ...DEFAULT_CFG, ...(d?.cfg || {}) };
-      setCfg(c);
+      // data de prova nunca editada (ainda a provisória antiga): passa para a provisória da Unifesp
+      if (c.provisorio && c.dataProva === "2027-10-24") { c.dataProva = DEFAULT_CFG.dataProva; c.nomeProva = DEFAULT_CFG.nomeProva; }
+      const cur = lerCurso(d?.curso); ativarCurso(cur);
+      setCurso(cur); setCfg(c);
       setBlocos(d?.blocos?.length ? d.blocos : seed(c, hoje));
       setBonus(d?.bonus?.length ? d.bonus : seedBonus());
       setRegistro(d?.registro || {}); setAdiados(d?.adiados || {}); setExcluidos(d?.excluidos || {}); setAnki(d?.anki || {}); setBonusAdiado(d?.bonusAdiado || {});
+      setEscala(d?.escala || {}); setQuestoes(d?.questoes || {});
       setPronto(true);
     })();
     Atualizador.registrar();
@@ -1054,10 +1408,12 @@ function App() {
   }, [pronto]);
   useEffect(() => {
     if (!pronto) return;
-    const est = { blocos, bonus, cfg, registro, adiados, excluidos, anki, bonusAdiado };
+    const est = { blocos, bonus, cfg, registro, adiados, excluidos, anki, bonusAdiado, escala, questoes, curso };
     save(KEY, est);
     Sync.enviar(est);
-  }, [blocos, bonus, cfg, registro, adiados, excluidos, anki, bonusAdiado, pronto]);
+  }, [blocos, bonus, cfg, registro, adiados, excluidos, anki, bonusAdiado, escala, questoes, curso, pronto]);
+  // o cronograma ativo (variáveis do módulo) acompanha o curso do estado antes de qualquer cálculo do plano
+  const cursoAtivo = useMemo(() => ativarCurso(curso), [curso]);
 
   useEffect(() => {
     if (!pronto) return;
@@ -1080,9 +1436,52 @@ function App() {
       nBns: l.filter((p) => p.tipo === "bonus").length };
   }, [regAtual]);
   const manterSet = useMemo(() => new Set((regAtual && regAtual.manter) || []), [regAtual]);
-  const plano = useMemo(() => construir(blocos, bonus, cfg, hoje, adiados, fora, bonusAdiado, jaFeito, manterSet),
-    [blocos, bonus, cfg, hoje, adiados, fora, bonusAdiado, jaFeito, manterSet]);
+  const plano = useMemo(() => construir(blocos, bonus, cfg, hoje, adiados, fora, bonusAdiado, jaFeito, manterSet, escala),
+    [blocos, bonus, cfg, hoje, adiados, fora, bonusAdiado, jaFeito, manterSet, escala, cursoAtivo]);
   const sem0 = plano.semanas[0];
+  // Flashcards no app: abrem do armazenamento do aparelho; o agendamento acompanha retenção, prova, internato e escala
+  const vCartoes = useCartoes();
+  useEffect(() => { Cartoes.iniciar(); }, []);
+  useEffect(() => { Cartoes.definirContexto(cfg, escala); }, [cfg, escala]);
+  const cartoesAtivos = cfgCartoes(cfg).ativo && Cartoes.pronto;
+  // baralhos do app (para a associação aula → baralho); só muda quando a lista de baralhos muda
+  const assinaturaBaralhos = useMemo(() => (cartoesAtivos
+    ? [...new Set([...Cartoes.notas.values()].filter((n) => !n.apagada).map((n) => n.baralho))].sort().join("\n") : ""), [cartoesAtivos, vCartoes]);
+  const baralhosApp = useMemo(() => (assinaturaBaralhos ? assinaturaBaralhos.split("\n") : []), [assinaturaBaralhos]);
+  const mapaEfetivo = useMemo(() => {
+    const m = cfg.ankiMapa || {};
+    if (!cartoesAtivos || Object.values(m).some((l) => (l || []).length)) return m;
+    return associarAutomatico(blocos, baralhosApp);
+  }, [cfg.ankiMapa, cartoesAtivos, blocos, baralhosApp]);
+  // contagens por aula no mesmo formato da leitura do Anki (marcação automática das revisões do plano)
+  const ankiEfetivo = useMemo(() => (cartoesAtivos ? Cartoes.porAula(mapaEfetivo, segAtual) : anki),
+    [cartoesAtivos, vCartoes, mapaEfetivo, segAtual, anki, hoje]);
+  ankiRef.current = ankiEfetivo;
+  // reserva do dia: cartões que não pertencem às revisões planejadas nesta semana (essas já contam como itens)
+  const reservaCartoes = useMemo(() => {
+    if (!cartoesAtivos) return null;
+    const cobertos = new Set();
+    (regAtual ? regAtual.planejados : (sem0 ? sem0.itens : [])).forEach((p) => {
+      if (p.tipo === "revisao") (mapaEfetivo[p.blocoId || String(p.id).split(":")[0]] || []).forEach((d) => cobertos.add(d)); });
+    return Cartoes.previsaoMinutos(hoje, 7, (c) => !cobertos.has(c.nota.baralho));
+  }, [cartoesAtivos, vCartoes, regAtual, sem0, mapaEfetivo, hoje]);
+  const dias = useMemo(() => planoDosDias(sem0, cfg, escala, hoje, regAtual, reservaCartoes), [sem0, cfg, escala, hoje, regAtual, reservaCartoes]);
+  const [estudo, setEstudo] = useState(null), [editando, setEditando] = useState(undefined);
+  // baralhos sugeridos no editor de cartões: as aulas de hoje e da semana (baralho associado à aula ou área::tema)
+  const sugestoesCartao = useMemo(() => {
+    const vistos = new Set(), out = [];
+    const add = (it) => {
+      if (!it || !it.blocoId || it.tipo === "bonus" || vistos.has(it.blocoId)) return;
+      vistos.add(it.blocoId);
+      const deck = (mapaEfetivo[it.blocoId] || [])[0] || `${NOME_AREA[it.area] || "Geral"}::${it.tema}`;
+      if (!out.some((x) => x.baralho === deck)) out.push({ rotulo: it.tema, baralho: deck });
+    };
+    const deHoje = (dias.find((d) => d.data === hoje) || {}).itens || [];
+    const itensSem = sem0 ? sem0.itens : [];
+    deHoje.forEach(add); itensSem.filter((i) => i.tipo === "aula").forEach(add); itensSem.forEach(add);
+    return out.slice(0, 6);
+  }, [dias, sem0, mapaEfetivo, hoje]);
+  const estudar = useCallback((filtro, titulo) => setEstudo({ filtro, titulo }), []);
 
   // O registro da semana acompanha o plano: entra o que passou a caber, sai o que não está mais na semana
   // (o que já foi feito fica). Só depois que a virada terminou de fechar semanas e avançar o extensivo.
@@ -1092,7 +1491,13 @@ function App() {
   useEffect(() => {
     if (!pronto || !sem0 || !viradaPronta) return;
     const s = registro[segAtual];
-    if (!s) { setRegistro((r) => ({ ...r, [segAtual]: { planejados: sem0.itens.map(paraRegistro), feitos: [], fechada: false, auto: {}, manual: {} } })); return; }
+    if (!s) {
+      // meta0: a meta como estava no começo da semana, para comparar com a final se ela mudar (escala, manter...)
+      const planejados = sem0.itens.map(paraRegistro);
+      setRegistro((r) => ({ ...r, [segAtual]: { planejados, feitos: [], fechada: false, auto: {}, manual: {}, dia: {},
+        meta0: planejados.reduce((a, p) => a + (p.peso || 0), 0) } }));
+      return;
+    }
     const feitos = new Set(s.feitos), noPlano = new Set(sem0.itens.map((i) => i.id));
     let manter = s.planejados.filter((p) => feitos.has(p.id) || noPlano.has(p.id));
     // Um aparelho ainda na versão anterior devolve o que esta tira, sem parar. Só quando as mesmas remoções
@@ -1128,7 +1533,9 @@ function App() {
         .filter((p) => String(p.id).startsWith(item.blocoId + ":")
           && Number(String(p.id).split(":")[1]) < item.etapaItem && !s.feitos.includes(p.id))
         .map((p) => p.id) : [];
-      return { ...r, [segAtual]: { ...s, auto, manual, feitos: [...s.feitos, ...antes, item.id] } };
+      // dia em que cada item foi feito: o plano de hoje desconta o que você já fez hoje
+      const dia = { ...(s.dia || {}) }; [...antes, item.id].forEach((id) => { dia[id] = hoje; });
+      return { ...r, [segAtual]: { ...s, auto, manual, dia, feitos: [...s.feitos, ...antes, item.id] } };
     });
     setAdiados((a) => { if (!a[item.id]) return a; const n = { ...a }; delete n[item.id]; return n; });
     if (item.tipo === "bonus") setBonus((bs) => bs.map((x) => x.id === item.id ? { ...x, feito: true } : x));
@@ -1144,14 +1551,15 @@ function App() {
         && !(et !== undefined && String(x).split(":")[0] === bid && Number(String(x).split(":")[1]) > Number(et)));
       const planejados = modo === "remover" ? s.planejados.filter((p) => p.id !== entrada.id) : s.planejados;
       const manter = modo === "remover" && s.manter ? s.manter.filter((x) => x !== entrada.id) : s.manter;
-      const auto = { ...(s.auto || {}) }, manual = { ...(s.manual || {}) };
+      const auto = { ...(s.auto || {}) }, manual = { ...(s.manual || {}) }, dia = { ...(s.dia || {}) };
       delete auto[entrada.id];
+      Object.keys(dia).forEach((x) => { if (!feitos.includes(x)) delete dia[x]; });
       if (entrada.tipo === "revisao") {
         // desmarcação manual vale até haver revisão nova no Anki daquele baralho
-        const st = (atual.current.anki || {})[String(entrada.id).split(":")[0]];
+        const st = (ankiRef.current || {})[String(entrada.id).split(":")[0]];
         if (origem === "manual") manual[entrada.id] = { v: false, rev: st ? st.rev : 0 }; else delete manual[entrada.id];
       }
-      return { ...r, [segAtual]: { ...s, feitos, planejados, auto, manual, ...(manter ? { manter } : {}) } };
+      return { ...r, [segAtual]: { ...s, feitos, planejados, auto, manual, dia, ...(manter ? { manter } : {}) } };
     });
     if (modo === "remover") setExcluidos((e) => ({ ...e, [segAtual]: [...(e[segAtual] || []), entrada.id] }));
     if (entrada.tipo === "bonus") setBonus((bs) => bs.map((x) => x.id === entrada.id ? { ...x, feito: false } : x));
@@ -1190,7 +1598,8 @@ function App() {
       r0.planejados.forEach((p) => { const [pb, pe] = String(p.id).split(":");
         if (e !== undefined && pb === bid && Number(pe) < Number(e) && !r0.feitos.includes(p.id)) todos.add(p.id); }); });
     const lista = [...todos], quando = addDays(k, 6) < hoje ? addDays(k, 6) : hoje;
-    setRegistro((r) => ({ ...r, [k]: { ...r[k], revisar: false, feitos: [...new Set([...r[k].feitos, ...lista])] } }));
+    setRegistro((r) => { const dia = { ...(r[k].dia || {}) }; lista.forEach((id) => { if (!dia[id]) dia[id] = quando; });
+      return { ...r, [k]: { ...r[k], revisar: false, dia, feitos: [...new Set([...r[k].feitos, ...lista])] } }; });
     if (!lista.length) return;
     setAdiados((a) => { const n = { ...a };
       lista.forEach((id) => { if (n[id] > 1) n[id]--; else delete n[id]; }); return n; });
@@ -1248,6 +1657,39 @@ function App() {
     setAdiados((a) => { const k = id + ":" + b.etapa; if (!a[k]) return a; const n = { ...a }; delete n[k]; return n; });
   }, [hoje]);
 
+  // Escala do mês: marca um dia (pd, pn, fo, se ou "" para limpar). Marcar qualquer dia dá a escala daquele mês
+  // como lançada: a partir daí os dias sem marca valem como dias comuns, sem o desconto de plantões esperados.
+  const marcarDia = useCallback((data, marca) => setEscala((e) => {
+    const n = { ...e };
+    if (marca) n[data] = marca; else delete n[data];
+    n[data.slice(0, 7)] = 1;
+    return n;
+  }), []);
+  const confirmarMes = useCallback((mes, v) => setEscala((e) => { const n = { ...e }; if (v) n[mes] = 1; else delete n[mes]; return n; }), []);
+
+  // registro de questões (id por semana e item, para que registrar de novo corrija em vez de duplicar)
+  const registrarQuestoes = useCallback((id, rec) => setQuestoes((q) => {
+    const n = { ...q };
+    if (rec) n[id] = { ...rec, em: rec.em || hojeISO() }; else delete n[id];
+    return n;
+  }), []);
+
+  // Troca de curso: o progresso do cronograma anterior vai para um backup (baixado na hora) e o novo começa do
+  // zero na semana do início. Histórico semanal, escala, questões e ajustes continuam.
+  const trocarCurso = useCallback((novo) => {
+    const est = atual.current;
+    baixar("estudos-backup-antes-da-troca.json", JSON.stringify({ versao: 9, exportadoEm: hojeISO(), ...est }, null, 2));
+    ativarCurso(novo);
+    // curso já começado: a semana atual é a que corresponde a hoje (as anteriores entram como vistas, como no
+    // "Recalcular estado das semanas"; o Mapa corrige o que não foi visto)
+    const base = sabado(novo.inicio), seg = sabado(hojeISO()), passos = Math.max(0, Math.floor(diffDays(base, seg) / 7));
+    const c = { ...est.cfg, semanaAtual: semanaDepoisDe(ORDEM_SEMANAS[0] || 1, passos), semanaBaseSeg: passos ? seg : base,
+      ankiMapa: {}, ankiLeitor: null, somenteAulas: [], pendentesForcados: [] };
+    setCurso(novo); setCfg(c);
+    setBlocos(seed(c, hojeISO())); setBonus(seedBonus());
+    setAdiados({}); setBonusAdiado({}); setAnki({});
+  }, []);
+
   // A semana do extensivo avança junto com o calendário, sem precisar editar nada.
   useEffect(() => {
     if (!pronto || !cfg.semanaBaseSeg) return;
@@ -1288,6 +1730,10 @@ function App() {
     while (ankiEmCurso.current) { if (!explicito) return false; await ankiEmCurso.current.catch(() => {}); }
     const tarefa = (async () => {
       const loc = ankiLocal(), fonte = opc.arquivo ? "arquivo" : fonteAnki(loc), cfg0 = atual.current.cfg;
+      if (cfgCartoes(cfg0).ativo) {
+        if (explicito) setAnkiMsg("Os flashcards do app estão ativos: a leitura do Anki está desligada. Para trazer cartões do Anki, use Cartões › Importar do Anki.");
+        return false;
+      }
       if (!loc.ativo && !opc.arquivo) return false;
       if (fonte === "arquivo" && !opc.arquivo) return false;   // arquivo: só quando você escolhe um
       if (!explicito && outroLeitor(cfg0)) return false;        // outro aparelho está lendo o Anki
@@ -1380,22 +1826,22 @@ function App() {
     const feitosSem = new Set(s.feitos || []), auto = s.auto || {}, manual = s.manual || {};
     sem0.itens.forEach((it) => {
       if (it.tipo !== "revisao" || feitosSem.has(it.id)) return;
-      const st = anki[it.blocoId], chave = it.id + ":m:" + (st && st.em), m = manual[it.id];
+      const st = ankiEfetivo[it.blocoId], chave = it.id + ":m:" + (st && st.em), m = manual[it.id];
       if (!st || ankiVisto.current.has(chave)) return;
       if (m && m.v === false && !(st.rev > (m.rev || 0))) return;   // desmarcado à mão e sem revisão nova
       if (st.em >= inicio && st.total > 0 && st.pend === 0 && st.rev > 0) { ankiVisto.current.add(chave); concluir(it, "auto"); }
     });
     s.planejados.forEach((p) => {
       if (p.tipo !== "revisao" || !feitosSem.has(p.id) || !auto[p.id] || (manual[p.id] && manual[p.id].v === true)) return;
-      const st = anki[String(p.id).split(":")[0]], chave = p.id + ":d:" + (st && st.em);
+      const st = ankiEfetivo[String(p.id).split(":")[0]], chave = p.id + ":d:" + (st && st.em);
       if (!st || ankiVisto.current.has(chave)) return;
       if (st.em > auto[p.id] && st.pend > 0) { ankiVisto.current.add(chave); desfazer(p, "pendencia", "auto"); }
     });
-  }, [pronto, anki, sem0, registro, segAtual, cfg.ankiAuto, concluir, desfazer]);
+  }, [pronto, ankiEfetivo, sem0, registro, segAtual, cfg.ankiAuto, concluir, desfazer]);
 
   if (!pronto) return <div style={{ padding: 24, fontFamily: SANS, color: C.ink2 }}>Carregando…</div>;
 
-  const abas = [["semana", "Semana"], ["plano", "Plano"], ["bonus", "Bônus"], ["mapa", "Mapa"], ["dados", "Dados"]];
+  const abas = [["semana", "Semana"], ["plano", "Plano"], ["cartoes", "Cartões"], ["bonus", "Bônus"], ["mapa", "Mapa"], ["dados", "Dados"]];
 
   return (
     <div style={{ fontFamily: SANS, background: C.base, color: C.ink, minHeight: "100vh" }}>
@@ -1413,20 +1859,32 @@ function App() {
         : !viradaDepois && passoVirada && (
           <PainelVirada k={pendentesDaVirada.k} itens={pendentesDaVirada.itens} fechar={fecharVirada}
             depois={() => setViradaDepois(true)} />)}
-      <Cabecalho plano={plano} cfg={cfg} blocos={blocos} hoje={hoje} registro={registro} segAtual={segAtual} sync={sync} />
-      <div style={{ padding: "0 14px 96px" }}>
+      <Cabecalho plano={plano} cfg={cfg} blocos={blocos} hoje={hoje} registro={registro} segAtual={segAtual} sync={sync} curso={curso} />
+      <div style={{ padding: "0 14px 132px" }}>
         {aba === "semana" && <Semana plano={plano} cfg={cfg} registro={registro} segAtual={segAtual} concluir={concluir}
-          desfazer={desfazer} anki={anki} trocarBonus={trocarBonus} manterBonus={marcarPerguntado} bonusAdiado={bonusAdiado}
-          abrirManter={regAtual ? () => setManterAberto(true) : null}
-          leitorAnki={locAnki.ativo ? { fonte: fonteAnki(locAnki), msg: ankiMsg, ler: lerAnki, dono: (outroLeitor(cfg) || {}).nome } : null} />}
-        {aba === "plano" && <PlanoSemanal plano={plano} segAtual={segAtual} cfg={cfg} />}
+          desfazer={desfazer} anki={ankiEfetivo} trocarBonus={trocarBonus} manterBonus={marcarPerguntado} bonusAdiado={bonusAdiado}
+          abrirManter={regAtual ? () => setManterAberto(true) : null} dias={dias} hoje={hoje}
+          questoes={questoes} registrarQuestoes={registrarQuestoes} irParaEscala={() => setAba("plano")}
+          flash={cartoesAtivos ? { estudar: () => estudar(null, "Todos os baralhos") } : null}
+          leitorAnki={!cartoesAtivos && locAnki.ativo ? { fonte: fonteAnki(locAnki), msg: ankiMsg, ler: lerAnki, dono: (outroLeitor(cfg) || {}).nome } : null} />}
+        {aba === "plano" && <PlanoSemanal plano={plano} segAtual={segAtual} cfg={cfg} escala={escala} hoje={hoje}
+          marcarDia={marcarDia} confirmarMes={confirmarMes} irParaDados={() => setAba("dados")} />}
+        {aba === "cartoes" && <PainelCartoes cfg={cfg} setCfg={setCfg} estudar={estudar} editar={(n) => setEditando(n)} />}
         {aba === "bonus" && <Bonus bonus={bonus} cfg={cfg} setCfg={setCfg}
           toggle={(id) => setBonus((bs) => bs.map((x) => x.id === id ? { ...x, feito: !x.feito } : x))} />}
-        {aba === "mapa" && <Mapa blocos={blocos} recuar={recuar} avancar={avancar} cfg={cfg} adiados={adiados} />}
+        {aba === "mapa" && <Mapa blocos={blocos} recuar={recuar} avancar={avancar} cfg={cfg} adiados={adiados}
+          questoes={questoes} registrarQuestoes={registrarQuestoes} />}
         {aba === "dados" && <Dados estado={atual.current} aplicarEstado={aplicarEstado} setCfg={setCfg} setBlocos={setBlocos}
           setAdiados={setAdiados} plano={plano} hoje={hoje} sync={sync} lerAnki={lerAnki} ankiMsg={ankiMsg}
-          locAnki={locAnki} setLocAnki={setLocAnki} />}
+          locAnki={cartoesAtivos ? { ...locAnki, baralhos: baralhosApp } : locAnki} setLocAnki={setLocAnki} trocarCurso={trocarCurso} />}
       </div>
+      {estudo && <TelaEstudo filtro={estudo.filtro} titulo={estudo.titulo} fechar={() => setEstudo(null)} editar={(n) => setEditando(n)} />}
+      {editando !== undefined && <EditorNota key={editando ? editando.id : "nova"} nota={editando} fechar={() => setEditando(undefined)}
+        sugestoes={sugestoesCartao} />}
+      {/* atalho para criar flashcards de qualquer aba */}
+      {!estudo && editando === undefined && aba !== "dados" && <button aria-label="Novo flashcard" onClick={() => setEditando(null)}
+        style={{ position: "fixed", right: 16, bottom: 68, zIndex: 25, width: 54, height: 54, borderRadius: 27, border: "none", cursor: "pointer",
+          background: C.acento, color: C.noite, fontSize: 30, lineHeight: 1, fontFamily: SANS, boxShadow: "0 4px 14px rgba(0,0,0,0.45)" }}>+</button>}
       <nav style={{ position: "fixed", bottom: 0, left: 0, right: 0, display: "flex", background: C.surface, borderTop: `1px solid ${C.line}`, zIndex: 20 }}>
         {abas.map(([k, l]) => (
           <button key={k} onClick={() => setAba(k)} style={{
@@ -1468,12 +1926,13 @@ const ROTULO_SYNC = {
   enviando: ["enviando alterações…", C.amber], offline: ["offline · salvo no aparelho", C.amber],
   indisponivel: ["neste aparelho · Firebase indisponível", C.amber], erro: ["erro de sincronização", C.red],
 };
-function Cabecalho({ plano, cfg, blocos, hoje, registro, segAtual, sync }) {
+function Cabecalho({ plano, cfg, blocos, hoje, registro, segAtual, sync, curso }) {
   const s = registro[segAtual] || { planejados: [], feitos: [] };
   const total = s.planejados.reduce((a, p) => a + (p.peso || 0), 0);
   const feitos = s.planejados.filter((p) => s.feitos.includes(p.id)).reduce((a, p) => a + (p.peso || 0), 0);
   const pct = total ? feitos / total : 0;
-  const prox = proximaSemanaNum(blocos, cfg.semanaAtual);
+  const naoComecou = !!cfg.semanaBaseSeg && cfg.semanaBaseSeg > segAtual;
+  const prox = naoComecou ? null : proximaSemanaNum(blocos, cfg.semanaAtual);
   const linha = (t) => t.join(" · ");
 
   return (
@@ -1484,7 +1943,7 @@ function Cabecalho({ plano, cfg, blocos, hoje, registro, segAtual, sync }) {
       </h1>
 
       <div style={{ fontSize: 15, marginTop: 10, color: C.acento, fontWeight: 600, letterSpacing: "0.02em" }}>
-        Semana {cfg.semanaAtual}
+        {naoComecou ? `${nomeDoCurso(curso)} começa na semana de ${fmt(cfg.semanaBaseSeg)}` : `Semana ${cfg.semanaAtual}`}
       </div>
       <div style={{ fontSize: 11.5, color: C.ink2, marginTop: 3 }}>{rotuloSemana(segAtual)}</div>
       {sync && (() => { const [t, cor] = ROTULO_SYNC[sync.status] || ROTULO_SYNC.local; return (
@@ -1497,6 +1956,8 @@ function Cabecalho({ plano, cfg, blocos, hoje, registro, segAtual, sync }) {
       </div>
 
       <div style={{ marginTop: 14, borderTop: `1px solid ${C.line}`, paddingTop: 12 }}>
+        {naoComecou && <div style={{ fontSize: 10, color: C.ink2, letterSpacing: "0.06em", textTransform: "uppercase", marginBottom: 3 }}>
+          Semana {cfg.semanaAtual}</div>}
         <div style={{ fontSize: 13.5, lineHeight: 1.4 }}>{linha(temasDaSemana(blocos, cfg.semanaAtual))}</div>
         {prox && (
           <div style={{ fontSize: 12, color: C.ink2, marginTop: 7, lineHeight: 1.4 }}>
@@ -1694,11 +2155,78 @@ function TrocaBonus({ itens, aberto, setAberto, trocar, manter, perguntado }) {
   );
 }
 
-function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, anki, trocarBonus, manterBonus, bonusAdiado, abrirManter, leitorAnki }) {
+const DIA_SEM = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+const nomeDia = (d) => DIA_SEM[parse(d).getDay()];
+const fmtMin = (m) => (m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${String(m % 60).padStart(2, "0")}` : ""}` : `${m} min`);
+
+// cartão do dia: o que cabe hoje, a partir dos minutos do dia (escala e perfil do bloco do internato)
+function CartaoHoje({ dia, concluir, cfg, anki, irParaEscala, flash = null }) {
+  const planejado = dia.itens.reduce((a, i) => a + i.minutos, 0);
+  const excede = dia.itens.some((i) => i.excede);
+  return (
+    <div style={{ background: C.surface, borderRadius: 12, padding: "12px 12px 6px", marginTop: 14, border: `1px solid ${C.line}` }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+        <span style={{ fontFamily: SERIF, fontSize: 16 }}>Hoje · {nomeDia(dia.data)}, {fmtCurto(dia.data)}</span>
+        <button onClick={irParaEscala} style={{ border: "none", background: "none", padding: 0, cursor: "pointer",
+          color: C.acento, fontSize: 12, fontFamily: SANS }}>escala</button>
+      </div>
+      <div style={{ fontSize: 12, color: C.ink2, marginTop: 4, lineHeight: 1.45 }}>
+        {TIPO_DIA[dia.tipo] || "Dia comum"}{dia.bloco ? ` · ${dia.bloco.nome}` : ""}
+        {dia.provisorio && <span style={{ color: C.amber }}> · estimativa até a escala do mês</span>}
+        <br />{fmtMin(dia.cap)} disponíveis{dia.feitoHoje > 0 ? ` · ${fmtMin(dia.feitoHoje)} já feitos` : ""}
+        {planejado > 0 ? ` · ${fmtMin(planejado)} planejados` : ""}
+      </div>
+      {flash && <LinhaFlashHoje dia={dia} estudar={flash.estudar} />}
+      {excede && <div style={{ fontSize: 12, color: C.amber, marginTop: 6, lineHeight: 1.45 }}>
+        O que falta da meta não cabe nos dias que restam; o excedente ficou no dia com mais tempo.</div>}
+      <div style={{ marginTop: 10 }}>
+        {dia.cap === 0 && !dia.itens.length && <div style={nota(0)}>Dia sem tempo de estudo.</div>}
+        {dia.cap > 0 && !dia.itens.length && <div style={{ ...nota(0), marginBottom: 8 }}>Nada mais para hoje. O que falta da meta está nos próximos dias.</div>}
+        {dia.itens.map((it) => <Item key={it.id} item={it} concluir={concluir} cfg={cfg} anki={anki} />)}
+      </div>
+    </div>
+  );
+}
+
+// registro de acertos de um bloco de questões
+const BANCAS = ["", "Unifesp", "USP-SP", "Outra", "Mista"];
+function FormQuestoes({ inicial, salvar, cancelar }) {
+  const [feitas, setFeitas] = useState(String(inicial.feitas ?? ""));
+  const [acertos, setAcertos] = useState(String(inicial.acertos ?? ""));
+  const [banca, setBanca] = useState(inicial.banca || "");
+  const nF = Number(feitas), nA = Number(acertos);
+  const valido = feitas !== "" && acertos !== "" && Number.isInteger(nF) && Number.isInteger(nA) && nF > 0 && nA >= 0 && nA <= nF;
+  const campo = { ...CAMPO, padding: "7px 8px", fontSize: 14 };
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1.3fr", gap: 6, margin: "8px 0 10px" }}>
+      <label style={{ fontSize: 11, color: C.ink2 }}>Feitas<input aria-label="Questões feitas" inputMode="numeric" style={campo}
+        value={feitas} onChange={(e) => setFeitas(e.target.value.replace(/\D/g, ""))} /></label>
+      <label style={{ fontSize: 11, color: C.ink2 }}>Acertos<input aria-label="Acertos" inputMode="numeric" style={campo}
+        value={acertos} onChange={(e) => setAcertos(e.target.value.replace(/\D/g, ""))} /></label>
+      <label style={{ fontSize: 11, color: C.ink2 }}>Banca<select aria-label="Banca" style={campo} value={banca} onChange={(e) => setBanca(e.target.value)}>
+        {BANCAS.map((b) => <option key={b} value={b}>{b || "não informar"}</option>)}</select></label>
+      <div style={{ gridColumn: "1 / -1", display: "flex", gap: 7, alignItems: "center" }}>
+        <button disabled={!valido} style={{ ...BOTAO, padding: "7px 12px", fontSize: 12.5, opacity: valido ? 1 : 0.5 }}
+          onClick={() => salvar({ feitas: nF, acertos: nA, banca })}>Salvar</button>
+        <button style={{ ...BOTAO2, padding: "7px 12px", fontSize: 12.5 }} onClick={cancelar}>Cancelar</button>
+        {feitas !== "" && acertos !== "" && !valido && <span style={{ fontSize: 11.5, color: C.red }}>Acertos não podem passar das feitas.</span>}
+      </div>
+    </div>
+  );
+}
+const pctAcerto = (r) => (r && r.feitas ? Math.round((100 * r.acertos) / r.feitas) : 0);
+
+function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, anki, trocarBonus, manterBonus, bonusAdiado, abrirManter, leitorAnki,
+  dias = [], hoje, questoes = {}, registrarQuestoes, irParaEscala, flash = null }) {
   const [trocaAberta, setTrocaAberta] = useState(false);
   const s = registro[segAtual] || { planejados: [], feitos: [] };
   const feitos = new Set(s.feitos);
-  const itens = (plano.semanas[0]?.itens || []).filter((i) => !feitos.has(i.id));
+  const todosItens = (plano.semanas[0]?.itens || []).filter((i) => !feitos.has(i.id));
+  // o que está no cartão de hoje sai das listas abaixo; o resto mostra o dia sugerido
+  const deHoje = dias.length && dias[0].data === hoje ? dias[0] : null;
+  const idsHoje = new Set(deHoje ? deHoje.itens.map((i) => i.id) : []);
+  const sugerido = new Map(); dias.forEach((d) => d.itens.forEach((i) => sugerido.set(i.id, d.data)));
+  const itens = todosItens.filter((i) => !idsHoje.has(i.id)).map((i) => ({ ...i, sugerido: sugerido.get(i.id) }));
   const g = (f) => itens.filter(f);
   const grupos = [
     ["Metas redistribuídas", g((i) => i.adiado > 0), C.amber],
@@ -1710,11 +2238,13 @@ function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, anki, troc
   ];
   const sem = plano.semanas[0];
   const feitoPts = s.planejados.filter((p) => feitos.has(p.id)).reduce((a, p) => a + (p.peso || 0), 0);
+  const metaPts = s.planejados.reduce((a, p) => a + (p.peso || 0), 0);
 
   return (
     <div>
       <Grafico registro={registro} segAtual={segAtual} plano={plano} />
-      <TrocaBonus itens={itens.filter((i) => i.tipo === "bonus")} aberto={trocaAberta} setAberto={setTrocaAberta}
+      {deHoje && <CartaoHoje dia={deHoje} concluir={concluir} cfg={cfg} anki={anki} irParaEscala={irParaEscala} flash={flash} />}
+      <TrocaBonus itens={todosItens.filter((i) => i.tipo === "bonus")} aberto={trocaAberta} setAberto={setTrocaAberta}
         trocar={trocarBonus} manter={manterBonus} perguntado={!!s.bonusPerguntado} />
       {sem && sem.pontos > sem.cap && (
         <div style={{ marginTop: 14 }}><Aviso>
@@ -1725,15 +2255,22 @@ function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, anki, troc
               ficam na semana; o resto foi adiado. Se isso se repetir, aumente a capacidade em Dados.</>}
         </Aviso></div>
       )}
-      <SecaoTitulo texto={`Checklist da semana · ${feitoPts} de ${sem ? sem.pontos : 0} pontos${
+      <SecaoTitulo texto={`Meta da semana · ${feitoPts} de ${metaPts} pontos${
         sem && sem.fator < 1 ? ` · carga reduzida ${Math.round((1 - sem.fator) * 100)}%` : ""}`} />
+      {s.meta0 !== undefined && s.meta0 !== metaPts && (
+        <div style={{ ...nota(-4), marginBottom: 8 }}>Meta no início da semana: {s.meta0} pontos; ajustada para {metaPts}
+          {sem && sem.provisoria ? " (escala do mês ainda estimada)" : ""}.</div>)}
+      {sem && sem.minutos > 0 && cfg.internato && (
+        <div style={{ ...nota(-4), marginBottom: 8 }}>{fmtMin(sem.minutos)} de estudo previstos nesta semana
+          {sem.provisoria ? ", parte estimada até a escala do mês" : ""}.</div>)}
+      {deHoje && itens.length > 0 && <div style={{ ...nota(-2), marginBottom: 4 }}>Restante da meta, com o dia sugerido para cada item:</div>}
       {abrirManter && <button onClick={abrirManter} style={{ border: "none", background: "none", padding: 0, margin: "-3px 0 6px",
         cursor: "pointer", color: C.acento, fontSize: 12.5, fontFamily: SANS }}>
         {(() => { const n = (sem ? sem.itens : []).filter((i) => i.fixado).length;
           return n ? `${n} ${n > 1 ? "assuntos mantidos" : "assunto mantido"} nesta semana · alterar` : "Manter assuntos específicos nesta semana"; })()}
       </button>}
       {leitorAnki && <BarraAnki {...leitorAnki} />}
-      {itens.length === 0 && <Vazio texto="Semana zerada. Os objetivos da próxima aparecem no sábado." />}
+      {todosItens.length === 0 && <Vazio texto="Semana zerada. Os objetivos da próxima aparecem no sábado." />}
       {grupos.map(([t, l, cor]) => l.length > 0 && (
         <div key={t} style={{ marginBottom: 14 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", margin: "10px 0 7px" }}>
@@ -1754,18 +2291,23 @@ function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, anki, troc
         <SecaoTitulo texto={`Concluídos nesta semana · ${s.feitos.length}`} />
         <div style={{ background: C.surface, padding: "8px 12px" }}>
           {s.planejados.filter((p) => feitos.has(p.id)).map((p) => (
-            <Concluido key={p.id} p={p} desfazer={desfazer} peloAnki={!!(s.auto || {})[p.id]} />))}
+            <Concluido key={p.id} p={p} desfazer={desfazer} peloAnki={!!(s.auto || {})[p.id]}
+              idQ={"q_" + segAtual + "_" + p.id} questoes={questoes} registrarQuestoes={registrarQuestoes} />))}
         </div></>)}
     </div>
   );
 }
 
-function Concluido({ p, desfazer, peloAnki }) {
+function Concluido({ p, desfazer, peloAnki, idQ, questoes = {}, registrarQuestoes }) {
   const [aberto, setAberto] = useState(false);
+  const [form, setForm] = useState(false);
   const opc = { flex: 1, padding: "7px 8px", fontSize: 12, cursor: "pointer", fontFamily: SANS,
     background: "transparent", border: `1px solid ${C.line}`, color: C.ink2, lineHeight: 1.3 };
+  // acertos: nas questões pós-aula e nas revisões (que trazem questões de apoio)
+  const comQuestoes = registrarQuestoes && (p.tipo === "questoes" || p.tipo === "revisao");
+  const reg = comQuestoes ? questoes[idQ] : null;
   return (
-    <div style={{ padding: "5px 0", borderBottom: aberto ? `1px solid ${C.line}` : "none" }}>
+    <div style={{ padding: "5px 0", borderBottom: aberto || form ? `1px solid ${C.line}` : "none" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
         <button onClick={() => setAberto(!aberto)} aria-label="Opções" title="Desfazer marcação"
           style={{ width: 21, height: 21, flexShrink: 0, cursor: "pointer",
@@ -1775,7 +2317,19 @@ function Concluido({ p, desfazer, peloAnki }) {
           {p.tema} <span style={{ color: C.ink2 }}>· {p.peso} pts</span>
         </span>
         {peloAnki && <span style={{ fontSize: 10.5, color: C.card, whiteSpace: "nowrap" }}>pelo Anki</span>}
+        {comQuestoes && !form && (
+          <button onClick={() => setForm(true)} style={{ border: "none", background: "none", padding: 0, cursor: "pointer",
+            fontSize: 11.5, fontFamily: SANS, whiteSpace: "nowrap", color: reg ? C.ok : C.card }}>
+            {reg ? `${reg.acertos}/${reg.feitas} · ${pctAcerto(reg)}%` : "acertos"}</button>)}
       </div>
+      {form && <div style={{ marginLeft: 31 }}>
+        <FormQuestoes inicial={reg || { feitas: "", acertos: "" }}
+          salvar={(v) => { registrarQuestoes(idQ, { ...v, blocoId: String(p.id).split(":")[0], tema: p.tema, etapa: p.rotulo,
+            em: (reg && reg.em) || hojeISO() }); setForm(false); }}
+          cancelar={() => setForm(false)} />
+        {reg && <button style={{ border: "none", background: "none", padding: 0, margin: "-4px 0 8px", cursor: "pointer",
+          fontSize: 11.5, color: C.red, fontFamily: SANS }} onClick={() => { registrarQuestoes(idQ, null); setForm(false); }}>apagar registro</button>}
+      </div>}
       {aberto && (
         <div style={{ display: "flex", gap: 7, margin: "8px 0 10px 31px" }}>
           <button style={opc} onClick={() => { desfazer(p, "pendencia"); setAberto(false); }}>
@@ -1792,15 +2346,15 @@ function Concluido({ p, desfazer, peloAnki }) {
 
 function LinhaAnki({ item, cfg, anki }) {
   const decks = (cfg.ankiMapa || {})[item.blocoId] || [];
-  if (!decks.length) return null;
   const st = anki[item.blocoId];
-  if (!st) return <div style={{ fontSize: 11.5, color: C.ink2, marginTop: 4 }}>Anki: ainda sem leitura deste baralho</div>;
+  if (!decks.length && !(st && st.app)) return null;
+  if (!st) return <div style={{ fontSize: 11.5, color: C.ink2, marginTop: 4 }}>{cfgCartoes(cfg).ativo ? "Flashcards: nenhum cartão nos baralhos desta aula" : "Anki: ainda sem leitura deste baralho"}</div>;
   const zerado = st.pend === 0;
   return (
     <div style={{ fontSize: 11.5, marginTop: 4, color: zerado ? C.ok : C.card }}>
-      Anki: {zerado ? "nenhum cartão pendente" : `${st.pend} cartões pendentes`}
+      {st.app ? "Flashcards" : "Anki"}: {zerado ? "nenhum cartão pendente" : `${st.pend} cartões pendentes`}
       {st.rev > 0 && <span style={{ color: C.ink2 }}> · {st.rev} revisados na semana</span>}
-      <span style={{ color: C.ink2 }}> · lido {horaCurta(st.em)}</span>
+      {!st.app && <span style={{ color: C.ink2 }}> · lido {horaCurta(st.em)}</span>}
     </div>
   );
 }
@@ -1823,7 +2377,9 @@ function Item({ item, concluir, cfg, anki }) {
         </div>
         <div style={{ fontSize: 14.5, lineHeight: 1.3 }}>{item.tema}</div>
         <div style={{ fontSize: 11.5, color: C.ink2, marginTop: 3 }}>
-          {item.peso} pts
+          {item.peso} pts{cfg && ` · ${fmtMin(item.minutos ?? minutosItem(item, cfg))}`}
+          {item.sugerido && <span style={{ color: C.acento }}> · {nomeDia(item.sugerido)}</span>}
+          {item.excede && <span style={{ color: C.amber }}> · além do tempo do dia</span>}
           {item.questoes > 0 && item.tipo !== "revisao" && ` · ${item.questoes} questões`}
           {item.tipo === "revisao" && item.questoes > 0 && ` · ${item.questoes} questões de apoio`}
           {item.adiado > 0 && <span style={{ color: item.adiado >= 3 ? C.red : C.amber }}> · adiada {item.adiado}×</span>}
@@ -1899,9 +2455,81 @@ const Leg = ({ cor, t, contorno }) => (
       background: contorno ? "transparent" : cor, border: contorno ? `1px solid ${C.contorno}` : "none", borderRadius: 2 }} />{t}</span>);
 
 /* ---------- PLANO ---------- */
-function PlanoSemanal({ plano, segAtual, cfg }) {
+const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+const COR_MARCA = { pd: C.amber, pn: C.red, fo: C.ok, se: C.ink3 };
+const SIGLA_MARCA = { pd: "PD", pn: "PN", fo: "F", se: "×" };
+// escala do mês: toque no dia para alternar entre plantão diurno, plantão noturno/24 h, folga, sem estudo e nada
+function CalendarioEscala({ cfg, escala, hoje, marcarDia, confirmarMes, irParaDados }) {
+  const [mes, setMes] = useState(hoje.slice(0, 7));
+  const [a, m] = mes.split("-").map(Number);
+  const primeiro = `${mes}-01`, nDias = new Date(a, m, 0).getDate(), vazio = parse(primeiro).getDay();
+  const blocosInt = blocosInternato(cfg);
+  const dias = Array.from({ length: nDias }, (_, i) => {
+    const d = `${mes}-${String(i + 1).padStart(2, "0")}`;
+    const info = infoDia(d, cfg, escala, blocosInt);
+    return { ...info, cap: Math.round(info.min * fatorCarga(sabado(d), cfg)) };
+  });
+  const blocosMes = blocosInt.filter((b) => b.ini <= `${mes}-${String(nDias).padStart(2, "0")}` && b.fim >= primeiro);
+  const perfis = perfisDe(cfg);
+  const esperados = blocosMes.some((b) => (perfis[b.perfil] || {}).plantoesSemana > 0);
+  const lancada = mesConfirmado(escala, primeiro);
+  const mudar = (k) => { const d = new Date(a, m - 1 + k, 1); setMes(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`); };
+  const total = dias.reduce((s, d) => s + d.cap, 0);
+  const seta = { ...BOTAO2, padding: "4px 12px", fontSize: 15, lineHeight: 1 };
+  return (
+    <div style={{ ...CARTAO, padding: 12 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <button aria-label="Mês anterior" style={seta} onClick={() => mudar(-1)}>‹</button>
+        <span style={{ fontFamily: SERIF, fontSize: 16 }}>{MESES[m - 1]} de {a}</span>
+        <button aria-label="Próximo mês" style={seta} onClick={() => mudar(1)}>›</button>
+      </div>
+      <div style={{ ...nota(8), textAlign: "center" }}>
+        {blocosMes.length ? blocosMes.map((b) => `${b.nome} (${perfis[b.perfil] ? perfis[b.perfil].nome : b.perfil})`).join(" · ")
+          : cfg.internato ? "Nenhum bloco do internato neste mês" : "Internato ainda não configurado"}
+        {" · "}{fmtMin(total)} no mês
+      </div>
+      <div role="grid" aria-label="Escala do mês" style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 3, marginTop: 10 }}>
+        {DIA_SEM.map((d) => <div key={d} style={{ fontSize: 10.5, color: C.ink2, textAlign: "center", paddingBottom: 2 }}>{d}</div>)}
+        {Array.from({ length: vazio }, (_, i) => <div key={"v" + i} />)}
+        {dias.map((d) => {
+          const k = SEQUENCIA_MARCAS.indexOf(d.marca || ""), prox = SEQUENCIA_MARCAS[(k + 1) % SEQUENCIA_MARCAS.length];
+          const cor = COR_MARCA[d.marca] || (d.tipo === "pos" ? C.card : C.line);
+          return (
+            <button key={d.data} onClick={() => marcarDia(d.data, prox)}
+              aria-label={`${Number(d.data.slice(8))}: ${d.marca ? MARCAS[d.marca] : TIPO_DIA[d.tipo] || "dia comum"}, ${d.cap} minutos`}
+              style={{ background: d.data === hoje ? C.acentoSuave : C.noite, border: `1px solid ${cor}`, borderRadius: 6,
+                padding: "4px 0 3px", cursor: "pointer", color: C.ink, fontFamily: SANS, minHeight: 50 }}>
+              <div style={{ fontSize: 12.5, fontWeight: d.data === hoje ? 700 : 500 }}>{Number(d.data.slice(8))}</div>
+              <div style={{ fontSize: 10, color: COR_MARCA[d.marca] || (d.tipo === "pos" ? C.card : C.ink3), fontWeight: 600, minHeight: 12 }}>
+                {d.marca ? SIGLA_MARCA[d.marca] : d.tipo === "pos" ? "pós" : ""}</div>
+              <div style={{ fontSize: 10, color: d.provisorio ? C.amber : C.ink2 }}>{d.cap}</div>
+            </button>);
+        })}
+      </div>
+      <div style={{ ...nota(9), display: "flex", flexWrap: "wrap", gap: "4px 12px" }}>
+        <span><b style={{ color: C.amber }}>PD</b> plantão diurno</span><span><b style={{ color: C.red }}>PN</b> noturno ou 24 h</span>
+        <span><b style={{ color: C.card }}>pós</b> pós-plantão</span><span><b style={{ color: C.ok }}>F</b> folga</span>
+        <span><b style={{ color: C.ink3 }}>×</b> sem estudo</span><span>número: minutos de estudo</span>
+      </div>
+      <div style={{ marginTop: 10, borderTop: `1px solid ${C.line}`, paddingTop: 10 }}>
+        <Opcao marcada={lancada} aoMudar={(v) => confirmarMes(mes, v)}>Escala de {MESES[m - 1]} lançada</Opcao>
+        <div style={nota(6)}>
+          {lancada ? "Dias sem marca contam como dias comuns do bloco."
+            : esperados ? `Até a escala sair, o app desconta os plantões esperados do bloco e planeja com ${Math.round(MARGEM_SEM_ESCALA * 100)}% (minutos em amarelo). Marcar um dia já dá o mês como lançado.`
+              : "Marque os plantões quando a escala sair. Marcar um dia já dá o mês como lançado."}
+        </div>
+        {!cfg.internato && <button style={{ ...BOTAO2, marginTop: 10, width: "100%" }} onClick={irParaDados}>
+          Configurar os blocos do internato</button>}
+      </div>
+    </div>
+  );
+}
+
+function PlanoSemanal({ plano, segAtual, cfg, escala = {}, hoje, marcarDia, confirmarMes, irParaDados }) {
   return (
     <div>
+      {marcarDia && <><SecaoTitulo texto="Escala do internato" />
+        <CalendarioEscala cfg={cfg} escala={escala} hoje={hoje} marcarDia={marcarDia} confirmarMes={confirmarMes} irParaDados={irParaDados} /></>}
       <SecaoTitulo texto="Próximas 14 semanas" />
       {plano.semanas.slice(0, 14).map((s) => {
         const cont = (t) => s.itens.filter((i) => i.tipo === t);
@@ -1912,7 +2540,7 @@ function PlanoSemanal({ plano, segAtual, cfg }) {
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12,
               color: atual ? C.acento : C.ink2, marginBottom: 8, fontWeight: atual ? 600 : 400 }}>
               <span>{rotuloSemana(s.seg)}{atual ? " · atual" : ""}</span>
-              <span>{s.pontos}/{s.cap} pts{s.fator < 1 ? " · reduzida" : ""}</span>
+              <span>{s.pontos}/{s.cap} pts{cfg.internato && s.minutos ? ` · ${fmtMin(s.minutos)}` : ""}{s.provisoria ? " · estimada" : ""}{s.fator < 1 ? " · reduzida" : ""}</span>
             </div>
             {cont("aula").map((i) => (
               <div key={i.id} style={{ fontSize: 13.5, lineHeight: 1.5, display: "flex", gap: 7 }}>
@@ -1988,13 +2616,60 @@ function Bonus({ bonus, cfg, setCfg, toggle }) {
 }
 
 /* ---------- MAPA ---------- */
-function Mapa({ blocos, recuar, avancar, cfg, adiados }) {
+// desempenho em questões: totais por grande área e por banca, e registro de um bloco avulso
+function Desempenho({ blocos, questoes = {}, registrarQuestoes }) {
+  const [novo, setNovo] = useState(false);
+  const [tema, setTema] = useState("");
+  const porId = Object.fromEntries(blocos.map((b) => [b.id, b]));
+  const regs = Object.entries(questoes).map(([id, r]) => ({ id, ...r, area: (porId[r.blocoId] || {}).area || r.area || "OUTRAS" }));
+  const soma = (l) => l.reduce((a, r) => ({ feitas: a.feitas + (r.feitas || 0), acertos: a.acertos + (r.acertos || 0) }), { feitas: 0, acertos: 0 });
+  const areas = [...Object.keys(AREAS), "OUTRAS"].map((a) => [a, soma(regs.filter((r) => r.area === a))]).filter(([, t]) => t.feitas > 0);
+  const bancas = BANCAS.filter(Boolean).map((b) => [b, soma(regs.filter((r) => r.banca === b))]).filter(([, t]) => t.feitas > 0);
+  const geral = soma(regs);
+  const linha = (rot, t, cor) => (
+    <div key={rot} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, marginBottom: 5 }}>
+      <span style={{ width: 92, color: cor || C.ink2, flexShrink: 0 }}>{rot}</span>
+      <span style={{ flex: 1, height: 6, background: C.line, borderRadius: 3 }}>
+        <span style={{ display: "block", width: pctAcerto(t) + "%", height: "100%", background: corDoProgresso(pctAcerto(t) / 100), borderRadius: 3 }} /></span>
+      <span style={{ width: 92, textAlign: "right", color: C.ink2, flexShrink: 0 }}>{t.acertos}/{t.feitas} · {pctAcerto(t)}%</span>
+    </div>);
+  return (
+    <>
+      <SecaoTitulo texto={`Desempenho em questões${geral.feitas ? ` · ${pctAcerto(geral)}% de ${geral.feitas}` : ""}`} />
+      <div style={CARTAO}>
+        {!geral.feitas && <div style={nota(0)}>Nenhum bloco registrado ainda. Ao concluir questões ou revisões na aba Semana,
+          toque em “acertos”; ou registre aqui um bloco avulso.</div>}
+        {areas.map(([a, t]) => linha(a.charAt(0) + a.slice(1).toLowerCase(), t, areaColor(a)))}
+        {bancas.length > 0 && <div style={{ borderTop: `1px solid ${C.line}`, margin: "8px 0", paddingTop: 8 }}>
+          {bancas.map(([b, t]) => linha(b, t))}</div>}
+        {!novo ? <button style={{ ...BOTAO2, marginTop: 8, width: "100%" }} onClick={() => setNovo(true)}>Registrar bloco avulso</button>
+          : <div style={{ marginTop: 8 }}>
+            <select aria-label="Tema" style={CAMPO} value={tema} onChange={(e) => setTema(e.target.value)}>
+              <option value="">Escolha o tema</option>
+              {blocos.map((b) => <option key={b.id} value={b.id}>{b.semana} · {b.tema}</option>)}
+            </select>
+            {tema && <FormQuestoes inicial={{}} cancelar={() => { setNovo(false); setTema(""); }}
+              salvar={(v) => { const b = porId[tema];
+                registrarQuestoes("q_avulso_" + Date.now().toString(36), { ...v, blocoId: b.id, tema: b.tema, area: b.area, etapa: "avulso" });
+                setNovo(false); setTema(""); }} />}
+            {!tema && <button style={{ ...BOTAO2, marginTop: 8 }} onClick={() => setNovo(false)}>Cancelar</button>}
+          </div>}
+      </div>
+    </>
+  );
+}
+
+function Mapa({ blocos, recuar, avancar, cfg, adiados, questoes = {}, registrarQuestoes }) {
   const passo = { width: 24, height: 24, border: `1px solid ${C.line}`, background: "transparent", color: C.ink,
     fontSize: 14, lineHeight: 1, cursor: "pointer", padding: 0, fontFamily: SANS };
   const porSemana = {};
   blocos.forEach((b) => (porSemana[b.semana] ||= []).push(b));
+  // acerto acumulado de cada tema
+  const acerto = {};
+  Object.values(questoes).forEach((r) => { const t = (acerto[r.blocoId] ||= { feitas: 0, acertos: 0 }); t.feitas += r.feitas || 0; t.acertos += r.acertos || 0; });
   return (
     <div>
+      {registrarQuestoes && <Desempenho blocos={blocos} questoes={questoes} registrarQuestoes={registrarQuestoes} />}
       <SecaoTitulo texto={`${Object.keys(porSemana).length} semanas · você está na ${cfg.semanaAtual}`} />
       <div style={{ fontSize: 12, color: C.ink2, margin: "-2px 0 10px", lineHeight: 1.5 }}>
         Em cada matéria, + marca a etapa atual como feita e − desmarca a última, restaurando as datas anteriores.
@@ -2015,6 +2690,7 @@ function Mapa({ blocos, recuar, avancar, cfg, adiados }) {
               <div key={b.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13.5, lineHeight: 1.45, marginBottom: 3 }}>
                 <span style={{ borderLeft: `3px solid ${areaColor(b.area)}`, paddingLeft: 7 }}>
                   {b.tema}{adiados[b.id + ":" + b.etapa] ? <span style={{ color: C.amber }}> · adiada {adiados[b.id + ":" + b.etapa]}×</span> : null}
+                  {acerto[b.id] && acerto[b.id].feitas > 0 ? <span style={{ color: corDoProgresso(pctAcerto(acerto[b.id]) / 100), fontSize: 11.5 }}> · {pctAcerto(acerto[b.id])}% em {acerto[b.id].feitas}</span> : null}
                 </span>
                 <span style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
                   <button onClick={() => recuar(b.id)} disabled={b.etapa === 0} aria-label="Recuar etapa" title="Desmarcar a última etapa"
@@ -2151,6 +2827,8 @@ function PainelAnki({ cfg, setCfg, blocos, lerAnki, ankiMsg, locAnki: loc, setLo
 
   return (
     <div style={CARTAO}>
+      {cfgCartoes(cfg).ativo && <div style={{ fontSize: 12.5, color: C.amber, marginBottom: 10, lineHeight: 1.45 }}>Os flashcards do app estão ativos
+        (aba Cartões): a leitura do Anki fica desligada. A associação aula → baralho abaixo continua valendo, agora com os baralhos do app.</div>}
       <Opcao marcada={loc.ativo} aoMudar={(v) => {
         atualizarLoc({ ativo: v, fonte });
         if (!v && cfg.ankiLeitor && cfg.ankiLeitor.id === idAparelho()) setCfg({ ...cfg, ankiLeitor: null });   // libera a vez
@@ -2263,32 +2941,184 @@ function PainelAnki({ cfg, setCfg, blocos, lerAnki, ankiMsg, locAnki: loc, setLo
   );
 }
 
-function Dados({ estado, aplicarEstado, setCfg, setBlocos, setAdiados, plano, hoje, sync, lerAnki, ankiMsg, locAnki, setLocAnki }) {
-  const { cfg, blocos, bonus, registro, adiados, excluidos, anki, bonusAdiado } = estado;
+// curso ativo e importação de outro cronograma (CSV exportado do Notion ou JSON)
+function PainelCurso({ curso, trocarCurso, blocos }) {
+  const [nomeC, setNomeC] = useState("MED 2027");
+  const [inicio, setInicio] = useState("2027-01-10");
+  const [texto, setTexto] = useState("");
+  const [res, setRes] = useState(null);
+  const arquivo = useRef(null);
+  const avaliar = (t) => { setTexto(t); setRes(t.trim() ? montarCurso(t, { nome: nomeC, inicio }) : null); };
+  const semanas = ordemDe(cronoDe(curso));
+  return (
+    <div style={CARTAO}>
+      <div style={{ fontSize: 13.5 }}>Curso ativo: <b>{nomeDoCurso(curso)}</b></div>
+      <div style={nota(4)}>{blocos.length} aulas em {semanas.length} semanas{curso && curso.inicio ? ` · início em ${fmt(curso.inicio)}` : ""}</div>
+      <div style={{ marginTop: 12, borderTop: `1px solid ${C.line}`, paddingTop: 12 }}>
+        <div style={{ fontSize: 13 }}>Importar outro cronograma</div>
+        <div style={nota(4)}>CSV exportado do Notion (colunas de semana, área, aula e aulas bônus) ou JSON. As estrelas das
+          bônus e as trilhas de questões vêm do MEDCURSO 2026 quando o título coincide.</div>
+        <label style={{ ...rotulo, marginTop: 10 }}>Nome do curso</label>
+        <input style={{ ...CAMPO, marginTop: 5 }} value={nomeC} onChange={(e) => { setNomeC(e.target.value); if (texto) setRes(montarCurso(texto, { nome: e.target.value, inicio })); }} />
+        <label style={{ ...rotulo, marginTop: 10 }}>Início do curso</label>
+        <input style={{ ...CAMPO, marginTop: 5 }} type="date" value={inicio}
+          onChange={(e) => { setInicio(e.target.value); if (texto) setRes(montarCurso(texto, { nome: nomeC, inicio: e.target.value })); }} />
+        {inicio && <div style={nota(5)}>A semana do app começa no sábado: a semana 1 vai de {fmt(sabado(inicio))} a {fmt(addDays(sabado(inicio), 6))}.</div>}
+        <div style={{ display: "flex", gap: 7, marginTop: 10 }}>
+          <button style={BOTAO2} onClick={() => arquivo.current.click()}>Escolher arquivo</button>
+          <input ref={arquivo} type="file" accept=".csv,.tsv,.txt,.json,text/csv,application/json" style={{ display: "none" }}
+            onChange={async (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) avaliar(await f.text()); }} />
+        </div>
+        <textarea rows={3} style={{ ...CAMPO, marginTop: 8, fontFamily: "monospace", fontSize: 12 }}
+          placeholder="…ou cole aqui o CSV ou o JSON" value={texto} onChange={(e) => avaliar(e.target.value)} />
+        {res && res.erro && <div style={{ fontSize: 12.5, color: C.red, marginTop: 8 }}>{res.erro}</div>}
+        {res && res.curso && (<div style={{ marginTop: 10 }}>
+          <Aviso cor={C.card} fundo={C.noite}>
+            <b>{res.curso.nome}</b>: {res.resumo.aulas} aulas em {res.resumo.semanas} semanas · {res.resumo.bonus} aulas bônus,
+            {" "}{res.resumo.comEstrelas} com estrelas de banca.
+            {res.resumo.trilhaHerdada > 0 && <> Trilha de questões herdada em {res.resumo.trilhaHerdada} aulas.</>}
+            {res.resumo.semArea > 0 && <span style={{ color: C.amber }}> {res.resumo.semArea} aulas sem área reconhecida entraram como Clínica.</span>}
+            <div style={{ marginTop: 6, color: C.ink2 }}>
+              Primeiras aulas: {res.curso.crono.slice(0, 3).map((c) => `${c[0]} · ${c[2]}`).join("; ")}</div>
+          </Aviso>
+          <button style={{ ...BOTAO, marginTop: 10, width: "100%" }} onClick={() => {
+            if (!window.confirm(`Ativar ${res.curso.nome}?\n\nO progresso de ${nomeDoCurso(curso)} vai para um backup, baixado agora, ` +
+              "e o novo cronograma começa do zero. Histórico semanal, escala, questões e ajustes continuam.")) return;
+            trocarCurso({ ...res.curso, inicio }); setTexto(""); setRes(null);
+          }}>Ativar este cronograma</button>
+        </div>)}
+      </div>
+    </div>
+  );
+}
+
+// blocos do internato (na ordem, com a duração de cada um) e perfis de carga
+function PreencherUnifesp({ preencher }) {
+  const [g, setG] = useState("F"), [sub, setSub] = useState("2");
+  const campo = { ...CAMPO, padding: "7px 8px", fontSize: 13.5, width: "auto" };
+  return (
+    <div style={{ marginBottom: 12, paddingBottom: 12, borderBottom: `1px solid ${C.line}` }}>
+      <div style={{ fontSize: 13 }}>Calendário do 6º ano · EPM/Unifesp 2027</div>
+      <div style={{ display: "flex", gap: 7, marginTop: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <label style={{ fontSize: 12, color: C.ink2 }}>Grupo{" "}
+          <select aria-label="Grupo do internato" style={campo} value={g} onChange={(e) => setG(e.target.value)}>
+            {"ABCDEFGHIJ".split("").map((x) => <option key={x}>{x}</option>)}</select></label>
+        <label style={{ fontSize: 12, color: C.ink2 }}>Subgrupo{" "}
+          <select aria-label="Subgrupo do internato" style={campo} value={sub} onChange={(e) => setSub(e.target.value)}>
+            <option value="1">{g}1</option><option value="2">{g}2</option></select></label>
+        <button style={{ ...BOTAO2, padding: "7px 11px", fontSize: 12.5 }} onClick={() => preencher(blocosUnifesp2027(g, sub))}>Preencher os blocos</button>
+      </div>
+      <div style={nota(5)}>Rodízios de 04/01 a 31/10/2027, com as férias de 31/05 a 06/06. Os perfis de carga são uma estimativa inicial
+        (emergências e UTI pesados, enfermarias médios): ajuste nos perfis abaixo. Os feriados de 27 e 28/05 entram como folga na escala de maio.</div>
+    </div>
+  );
+}
+function PainelInternato({ cfg, setCfg }) {
+  const it = cfg.internato || { inicio: "", blocos: [], perfis: {} };
+  const perfis = perfisDe(cfg);
+  // sobre a configuração mais recente (outro aparelho pode ter mudado algo enquanto a tela estava aberta)
+  const salvar = (n) => setCfg((c) => ({ ...c, internato: { ...(c.internato || { inicio: "", blocos: [], perfis: {} }), ...n } }));
+  const blocosDatados = blocosInternato({ ...cfg, internato: it.inicio ? it : { ...it, inicio: "2000-01-01" } });
+  const mudarBloco = (i, campo, v) => salvar({ blocos: it.blocos.map((b, k) => (k === i ? { ...b, [campo]: v } : b)) });
+  const mover = (i, d) => { const l = [...it.blocos], j = i + d; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; salvar({ blocos: l }); };
+  const [perfilAberto, setPerfilAberto] = useState("");
+  const pequeno = { ...CAMPO, padding: "7px 8px", fontSize: 13.5 };
+  const botaoMini = { width: 28, height: 30, border: `1px solid ${C.line}`, background: "transparent", color: C.ink2, borderRadius: 6,
+    cursor: "pointer", padding: 0, fontSize: 13, flexShrink: 0 };
+  return (
+    <div style={CARTAO}>
+      <PreencherUnifesp preencher={(blocos) => {
+        if (it.blocos.length && !window.confirm("Substituir os blocos atuais pelos do calendário?")) return;
+        salvar({ inicio: UNIFESP_2027.inicio, blocos: blocos.map((x, i) => ({ ...x, id: "u" + Date.now().toString(36) + i })) });
+      }} />
+      <label style={{ ...rotulo, marginTop: 12 }}>Início do primeiro bloco</label>
+      <input style={{ ...CAMPO, marginTop: 5 }} type="date" value={it.inicio || ""} onChange={(e) => salvar({ inicio: e.target.value })} />
+      <div style={nota(6)}>Coloque os blocos na ordem, com a duração em semanas. As datas de cada bloco saem daí.</div>
+      {it.blocos.map((b, i) => (
+        <div key={b.id} style={{ borderTop: `1px solid ${C.line}`, marginTop: 10, paddingTop: 10 }}>
+          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <input aria-label="Nome do bloco" style={{ ...pequeno, flex: 1 }} value={b.nome} onChange={(e) => mudarBloco(i, "nome", e.target.value)} />
+            <button aria-label="Subir bloco" style={botaoMini} onClick={() => mover(i, -1)}>↑</button>
+            <button aria-label="Descer bloco" style={botaoMini} onClick={() => mover(i, 1)}>↓</button>
+            <button aria-label="Remover bloco" style={{ ...botaoMini, color: C.red }} onClick={() => salvar({ blocos: it.blocos.filter((_, k) => k !== i) })}>✕</button>
+          </div>
+          <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+            <select aria-label="Perfil de carga" style={{ ...pequeno, flex: 1.6 }} value={b.perfil} onChange={(e) => mudarBloco(i, "perfil", e.target.value)}>
+              {Object.entries(perfis).map(([k, p]) => <option key={k} value={k}>{p.nome}</option>)}
+            </select>
+            <input aria-label="Semanas" inputMode="decimal" style={{ ...pequeno, flex: 0.7 }} value={String(b.semanas ?? "").replace(".", ",")}
+              onChange={(e) => { const t = e.target.value.replace(",", ".");
+                // aceita decimais durante a digitação ("1," → "1,5"); o cálculo das datas usa o número
+                if (/^\d{0,2}(\.\d?)?$/.test(t)) mudarBloco(i, "semanas", t === "" || t.endsWith(".") ? t : Number(t)); }} />
+            <span style={{ fontSize: 12, color: C.ink2, alignSelf: "center" }}>sem.</span>
+          </div>
+          {it.inicio && blocosDatados[i] && <div style={nota(5)}>{fmt(blocosDatados[i].ini)} a {fmt(blocosDatados[i].fim)}</div>}
+        </div>))}
+      <button style={{ ...BOTAO2, marginTop: 12, width: "100%" }} onClick={() => salvar({
+        blocos: [...it.blocos, { id: "i" + Date.now().toString(36), nome: `Bloco ${it.blocos.length + 1}`, perfil: "enfermaria", semanas: 8 }] })}>
+        Acrescentar bloco</button>
+      {cfg.internato && <button style={{ ...BOTAO2, marginTop: 8, width: "100%", color: C.red, borderColor: C.red }}
+        onClick={() => { if (window.confirm("Desligar o internato? A capacidade volta a ser a fixa em pontos por semana.")) setCfg({ ...cfg, internato: null }); }}>
+        Desligar o internato</button>}
+
+      <div style={{ marginTop: 14, borderTop: `1px solid ${C.line}`, paddingTop: 12 }}>
+        <div style={{ fontSize: 13 }}>Perfis de carga (minutos de estudo por dia)</div>
+        <div style={nota(4)}>Valores iniciais para calibrar com o uso. Plantões por semana: quantos o app supõe enquanto a escala do mês não sai.</div>
+        {Object.entries(perfis).map(([k, p]) => (
+          <div key={k} style={{ marginTop: 8 }}>
+            <button onClick={() => setPerfilAberto(perfilAberto === k ? "" : k)} style={{ border: "none", background: "none", padding: 0,
+              cursor: "pointer", color: C.acento, fontSize: 13, fontFamily: SANS, textAlign: "left" }}>
+              {p.nome}: {p.util} min no dia comum · {p.plantao} no plantão · {p.pos} no pós · {p.folga} na folga</button>
+            {perfilAberto === k && <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6, marginTop: 6 }}>
+              {[["util", "Dia comum"], ["plantao", "Plantão"], ["pos", "Pós-plantão"], ["folga", "Folga e fim de semana"], ["plantoesSemana", "Plantões/semana"]].map(([c, r]) => (
+                <label key={c} style={{ fontSize: 11, color: C.ink2 }}>{r}
+                  <input inputMode="numeric" style={pequeno} value={p[c]} onChange={(e) => {
+                    const v = Math.max(0, Number(e.target.value.replace(/\D/g, "")) || 0);
+                    salvar({ perfis: { ...(it.perfis || {}), [k]: { ...((it.perfis || {})[k] || {}), [c]: v } } });
+                  }} /></label>))}
+            </div>}
+          </div>))}
+      </div>
+      <div style={{ marginTop: 14, borderTop: `1px solid ${C.line}`, paddingTop: 12 }}>
+        <Faixa cfg={cfg} setCfg={setCfg} chave="minPorPonto" min="10" max="30" passo="1" />
+        <div style={{ fontSize: 13, marginTop: 6 }}>1 ponto = {cfg.minPorPonto} minutos</div>
+        <div style={nota(4)}>Aula {5 * cfg.minPorPonto} min · bônus {3 * cfg.minPorPonto} · questões {2 * cfg.minPorPonto} · revisão {cfg.minPorPonto}.</div>
+      </div>
+    </div>
+  );
+}
+
+function Dados({ estado, aplicarEstado, setCfg, setBlocos, setAdiados, plano, hoje, sync, lerAnki, ankiMsg, locAnki, setLocAnki, trocarCurso }) {
+  const { cfg, blocos, bonus, registro, adiados, excluidos, anki, bonusAdiado, escala, questoes, curso } = estado;
   const [saida, setSaida] = useState(""); const [nome, setNome] = useState("");
   const [texto, setTexto] = useState(""); const [msg, setMsg] = useState("");
 
   const exportar = (tipo) => {
     let out = "", n = "";
-    if (tipo === "backup") { n = "estudos-backup.json"; out = JSON.stringify({ versao: 9, exportadoEm: hoje, cfg, blocos, bonus, registro, adiados, excluidos, anki, bonusAdiado }, null, 2); }
+    if (tipo === "backup") { n = "estudos-backup.json"; out = JSON.stringify({ versao: 9, exportadoEm: hoje, cfg, blocos, bonus, registro, adiados, excluidos, anki, bonusAdiado, escala, questoes, curso }, null, 2); }
     else if (tipo === "historico") {
       n = "cumprimento-semanal.csv";
-      const l = ["semana_iniciada_em;itens_planejados;itens_cumpridos;pontos_planejados;pontos_cumpridos"];
+      const l = ["semana_iniciada_em;itens_planejados;itens_cumpridos;pontos_planejados;pontos_cumpridos;meta_inicial_pontos"];
       Object.keys(registro).sort().forEach((k) => { const r = registro[k];
         const tp = r.planejados.reduce((a, p) => a + (p.peso || 0), 0);
         const fp = r.planejados.filter((p) => r.feitos.includes(p.id)).reduce((a, p) => a + (p.peso || 0), 0);
-        l.push([k, r.planejados.length, r.feitos.length, tp, fp].join(";")); });
+        l.push([k, r.planejados.length, r.feitos.length, tp, fp, r.meta0 ?? ""].join(";")); });
+      out = l.join("\n");
+    } else if (tipo === "questoes") {
+      n = "questoes.csv";
+      const l = ["data;tema;etapa;banca;feitas;acertos;percentual"];
+      Object.values(questoes || {}).sort((a, b) => String(a.em).localeCompare(String(b.em))).forEach((r) =>
+        l.push([r.em, String(r.tema || "").replace(/;/g, ","), r.etapa || "", r.banca || "", r.feitas, r.acertos, pctAcerto(r)].join(";")));
       out = l.join("\n");
     } else {
       n = "plano-semanal.csv";
-      const l = ["semana_de;capacidade;tipo;etapa;semana_medcurso;tema;pontos;adiada_vezes"];
+      const l = ["semana_de;capacidade;tipo;etapa;semana_curso;tema;pontos;adiada_vezes"];
       plano.semanas.forEach((s) => s.itens.forEach((i) =>
         l.push([s.seg, s.cap, i.tipo, i.rotulo, i.semana, i.tema.replace(/;/g, ","), i.peso, i.adiado || 0].join(";"))));
       out = l.join("\n");
     }
     setSaida(out); setNome(n); setMsg("");
-    try { const b = new Blob([out], { type: "text/plain;charset=utf-8" }); const a = document.createElement("a");
-      a.href = URL.createObjectURL(b); a.download = n; a.click(); URL.revokeObjectURL(a.href); } catch {}
+    baixar(n, out);
   };
 
   return (
@@ -2299,20 +3129,27 @@ function Dados({ estado, aplicarEstado, setCfg, setBlocos, setAdiados, plano, ho
       <SecaoTitulo texto="Versão e atualizações" />
       <PainelVersao />
 
+      <SecaoTitulo texto="Curso e cronograma" />
+      <PainelCurso curso={curso} trocarCurso={trocarCurso} blocos={blocos} />
+
+      <SecaoTitulo texto="Internato" />
+      <PainelInternato cfg={cfg} setCfg={setCfg} />
+
       <SecaoTitulo texto="Anki" />
       <PainelAnki cfg={cfg} setCfg={setCfg} blocos={blocos} lerAnki={lerAnki} ankiMsg={ankiMsg} locAnki={locAnki} setLocAnki={setLocAnki} />
 
-      <Secao titulo="Capacidade semanal">
+      <Secao titulo={cfg.internato ? "Capacidade fora do internato" : "Capacidade semanal"}>
         <Faixa cfg={cfg} setCfg={setCfg} chave="pontosSemana" min="10" max="60" passo="1" />
         <div style={{ fontSize: 13, marginTop: 6 }}>{cfg.pontosSemana} pontos por semana</div>
         <div style={{ fontSize: 12, color: C.ink2, marginTop: 8, lineHeight: 1.6 }}>
           Aula 5 · aula bônus 3 · questões 2 · revisão 1.<br />
-          Uma semana típica do extensivo custa cerca de 10 pontos só de aulas novas.
+          {cfg.internato ? "Vale para os dias fora dos blocos do internato. Dentro deles, a meta sai dos minutos de cada dia."
+            : "Uma semana típica do curso custa cerca de 10 pontos só de aulas novas."}
         </div>
       </Secao>
 
       <Secao titulo="Horizonte do planejamento">
-        <label style={rotulo}>Última aula do extensivo</label>
+        <label style={rotulo}>Última aula do curso</label>
         <input style={{ ...CAMPO, marginTop: 5, marginBottom: 12 }} type="date" value={cfg.fimCronograma}
           onChange={(e) => setCfg({ ...cfg, fimCronograma: e.target.value })} />
         <label style={rotulo}>Fim do planejamento em carga cheia</label>
@@ -2372,6 +3209,7 @@ function Dados({ estado, aplicarEstado, setCfg, setBlocos, setAdiados, plano, ho
           <button style={BOTAO} onClick={() => exportar("backup")}>Backup completo</button>
           <button style={BOTAO2} onClick={() => exportar("plano")}>Plano semanal</button>
           <button style={BOTAO2} onClick={() => exportar("historico")}>Histórico</button>
+          <button style={BOTAO2} onClick={() => exportar("questoes")}>Questões</button>
         </div>
         {saida && (<div style={{ marginTop: 11 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
@@ -2385,18 +3223,20 @@ function Dados({ estado, aplicarEstado, setCfg, setBlocos, setAdiados, plano, ho
           placeholder="Cole o JSON do backup" value={texto} onChange={(e) => setTexto(e.target.value)} />
         <button style={{ ...BOTAO2, marginTop: 8, width: "100%" }} onClick={() => {
           try { const d = JSON.parse(texto); if (!d.blocos) throw new Error();
-            aplicarEstado({ cfg: { ...DEFAULT_CFG, ...(d.cfg || {}) }, blocos: d.blocos, bonus: d.bonus || bonus,
-              registro: d.registro || {}, adiados: d.adiados || {}, excluidos: d.excluidos || {}, anki: d.anki, bonusAdiado: d.bonusAdiado });
+            const cur = lerCurso(d.curso);
+            aplicarEstado({ cfg: { ...DEFAULT_CFG, ...(d.cfg || {}) }, blocos: d.blocos, bonus: d.bonus || seedBonus(bonusDe(cur), prefixoDe(cur)),
+              registro: d.registro || {}, adiados: d.adiados || {}, excluidos: d.excluidos || {}, anki: d.anki, bonusAdiado: d.bonusAdiado,
+              escala: d.escala || {}, questoes: d.questoes || {}, curso: cur });
             setMsg("Backup restaurado."); setTexto("");
           } catch { setMsg("JSON inválido."); } }}>Restaurar backup</button>
         {msg && <div style={{ fontSize: 12.5, color: C.acento, marginTop: 9 }}>{msg}</div>}
       </Secao>
 
       <Secao titulo="Semana atual e prova">
-        <input style={CAMPO} type="number" min="1" max="46" value={cfg.semanaAtual}
+        <input style={CAMPO} type="number" min="1" max={ORDEM_SEMANAS[ORDEM_SEMANAS.length - 1] || 46} value={cfg.semanaAtual}
           onChange={(e) => setCfg({ ...cfg, semanaAtual: Number(e.target.value) || 1, semanaBaseSeg: sabado(hoje) })} />
         <div style={nota(7)}>
-          A semana avança sozinha todo sábado. Ajuste aqui só se o extensivo pausar ou se você quiser pular.
+          A semana avança sozinha todo sábado. Ajuste aqui só se o curso pausar ou se você quiser pular.
         </div>
         <button style={{ ...BOTAO2, marginTop: 9, width: "100%" }}
           onClick={() => { setBlocos(seed(cfg, hoje)); setMsg("Estado recalculado."); }}>Recalcular estado das semanas</button>
@@ -2404,7 +3244,7 @@ function Dados({ estado, aplicarEstado, setCfg, setBlocos, setAdiados, plano, ho
         <input style={{ ...CAMPO, marginTop: 8 }} type="date" value={cfg.dataProva}
           onChange={(e) => setCfg({ ...cfg, dataProva: e.target.value, provisorio: false })} />
         {cfg.provisorio && <div style={{ fontSize: 12.5, color: C.amber, marginTop: 8, lineHeight: 1.45 }}>
-          Data provisória; editais de 2027 ainda não publicados.</div>}
+          Data provisória até o edital. No ciclo de 2026, a Unifesp foi em 29/11 e a USP-SP em 06/12.</div>}
       </Secao>
     </div>
   );
