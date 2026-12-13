@@ -77,6 +77,12 @@ Em cada aparelho, **com internet**:
 A partir daí o app abre e salva sem internet. As marcações feitas offline são enviadas quando a conexão volta,
 e o cabeçalho mostra o estado: *sincronizado*, *enviando alterações* ou *offline · salvo no aparelho*.
 
+Como funciona (desde a 2.2): cada alteração vira um **evento** com o horário em que foi feita, e cada aparelho
+grava só os próprios documentos (`plano_eventos`, um por aparelho e dia). Nenhum aparelho sobrescreve o outro: em
+cada campo vale a alteração mais recente, e desfazer é só mais um evento. Na primeira abertura da 2.2, o progresso
+já salvo na nuvem pelas versões anteriores entra como ponto de partida, sem precisar fazer nada. A virada de
+semana (fechar a anterior e montar a nova) espera a nuvem ser lida, para não usar marcações desatualizadas.
+
 ### Trazer o progresso da versão anterior (opcional)
 Na versão antiga: **Dados → Backup completo → Copiar**.
 Na nova, **antes de fazer login**: **Dados → Exportar e restaurar** → cole no campo → **Restaurar backup**.
@@ -299,8 +305,11 @@ nome (a partir da 1.8 os ícones são `icone-*-v2.png`) e, mesmo assim, no tempo
 
 - A **primeira abertura** em cada aparelho e o **primeiro login** precisam de internet.
 - Se o login com Google abrir e fechar sem concluir no app instalado, use e-mail e senha: funciona igual.
-- Marcações diferentes feitas em dois aparelhos offline são **combinadas**. Se o **mesmo item** for alterado
-  nos dois antes de sincronizar, vale a última alteração enviada.
+- Marcações diferentes feitas em dois aparelhos offline são **combinadas**. Se o **mesmo campo** for alterado
+  nos dois antes de sincronizar, vale a alteração feita por último (pelo horário dela, não pelo do envio).
+  Um aparelho com o relógio muito errado pode fazer valer a alteração errada: mantenha a hora automática.
+- Um aparelho ainda numa versão anterior à 2.2 continua mandando o que marca para a nuvem, mas não recebe o que
+  os aparelhos na 2.2 marcam. Atualize todos (aviso *Nova versão disponível*).
 - Apagar os dados do navegador ou desinstalar o app remove a cópia local. Com login feito, basta entrar de novo
   para recuperar tudo da nuvem.
 - Flashcards: a edição de uma mesma nota em dois aparelhos antes de sincronizar fica com a versão salva por último.
