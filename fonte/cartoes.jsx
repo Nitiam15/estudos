@@ -930,16 +930,24 @@ function lerCartoesTexto(texto) {
    ============================================================ */
 // o cartão é desenhado num shadow DOM: o CSS dos tipos de nota do Anki não vaza para o app (nem o do app para o cartão)
 const CSS_CARTAO = `:host{display:block}
-.card{font-family:${SANS};font-size:20px;line-height:1.45;text-align:center;color:#FAF9F5;background:transparent;padding:4px 2px;overflow-wrap:anywhere}
-img{max-width:100%;height:auto;border-radius:6px;cursor:zoom-in} .cloze{font-weight:700;color:#8FAFD8}
-hr#answer{border:none;border-top:1px solid #45443F;margin:14px 0} a{color:#E08566}
-table{margin:auto;border-collapse:collapse} td,th{border:1px solid #45443F;padding:4px 6px}`;
+.card{font-family:${SANS};font-size:20px;line-height:1.45;text-align:center;color:${C.ink};background:transparent;padding:4px 2px;overflow-wrap:anywhere}
+img{max-width:100%;height:auto;border-radius:6px;cursor:zoom-in} .cloze{font-weight:700;color:${C.card}}
+hr#answer{border:none;border-top:1px solid ${C.line};margin:14px 0} a{color:${C.acento}}
+table{margin:auto;border-collapse:collapse} td,th{border:1px solid ${C.line};padding:4px 6px}
+details{margin-top:6px} summary{cursor:pointer;color:${C.ink2};font-size:.8em}`;
+// O CSS padrão dos tipos de nota do Anki (".card { color: black; background-color: white }") passa a seguir o tema
+// escuro do app, em vez de um cartão branco sobre o fundo escuro; um CSS com outras cores fica como o baralho definiu.
+function cssPadraoAnki(css) {
+  return [...String(css || "").matchAll(/(^|[\s,}])\.card\s*\{([^}]*)\}/gi)].some((m) =>
+    /(^|[;\s{])color\s*:\s*(black|#000(000)?)\s*(;|$)/i.test(m[2]) && /background(-color)?\s*:\s*(white|#fff(fff)?)\s*(;|$)/i.test(m[2]));
+}
+const CSS_TEMA_ESCURO = `\n.card{color:${C.ink}!important;background-color:transparent!important} .cloze{color:${C.card}!important}`;
 function HtmlCartao({ html, css, ampliar }) {
   const ref = useRef(null);
   useEffect(() => {
     const el = ref.current; if (!el) return;
     const raiz = el.shadowRoot || el.attachShadow({ mode: "open" });
-    raiz.innerHTML = `<style>${CSS_CARTAO}\n${String(css || "").replace(/<\/style/gi, "")}</style><div class="card nightMode night_mode">${prepararHtml(html)}</div>`;
+    raiz.innerHTML = `<style>${CSS_CARTAO}\n${String(css || "").replace(/<\/style/gi, "")}${cssPadraoAnki(css) ? CSS_TEMA_ESCURO : ""}</style><div class="card nightMode night_mode">${prepararHtml(html)}</div>`;
     let vivo = true;
     raiz.querySelectorAll("img[data-nome]").forEach(async (img) => {
       const nome = decod(img.getAttribute("data-nome") || "");

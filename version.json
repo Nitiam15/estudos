@@ -1,1 +1,1 @@
-{"versao": "2.1.1", "notas": "Correções: Restaurar cartões a partir do backup, semanas com decimal no internato, salvar uma vez só com Ctrl+Enter, aviso ao fechar uma nota alterada, omissão marcada no verso de um cartão Básico e aviso de nota repetida mais rápido."}
+{"versao": "2.1.2", "notas": "Cores mais suaves: texto marfim menos brilhante, acento terracota mais apagado, bordas discretas nos botões secundários e cores de status menos saturadas. Cartões com o estilo padrão do Anki (fundo branco) agora seguem o tema escuro."}

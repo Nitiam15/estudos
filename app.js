@@ -1617,7 +1617,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 
 "use strict";
 const { useState, useEffect, useMemo, useCallback, useRef } = React;
-const APP_VERSION = "2.1.1";
+const APP_VERSION = "2.1.2";
 /* ============================================================
    PLANEJAMENTO DE ESTUDOS — provas de residência (Unifesp e USP-SP)
    Cronograma padrão: MEDPlanner | MEDCURSO 2026 (Notion); outro curso entra pelo importador
@@ -1626,22 +1626,22 @@ const APP_VERSION = "2.1.1";
    Capacidade: minutos por dia, a partir dos blocos do internato e da escala de cada mês
    (cada ponto vale "minPorPonto" minutos); sem internato configurado, pontos fixos por semana
    ============================================================ */
-// Tema no estilo do Claude em modo noturno: cinzas quentes, texto marfim e acento coral/terracota
+// Tema no estilo do Claude em modo noturno, em tons suaves: cinzas quentes, texto marfim e acento terracota
 // (todas as cores de texto passam no contraste mínimo WCAG AA de 4,5:1 sobre os fundos usados)
 const C = {
-    base: "#262624", noite: "#1F1E1D", surface: "#30302E", line: "#45443F",
-    ink: "#FAF9F5", ink2: "#B0AEA5", ink3: "#9C9A92",
-    acento: "#E08566", acentoSuave: "#3A2A22",
-    ok: "#9DBF8E", rev: "#8DBFB3", card: "#8FAFD8", star: "#E2B35C",
-    amber: "#D9A04E", amberSoft: "#3A3122", red: "#F28B82",
-    cumprido: "#8CCB84", falta: "#B8443D", contorno: "#85837A", // gráfico de barras: cumprido, não cumprido, contorno
-    veu: "rgba(15,15,14,0.74)",
+    base: "#2A2826", noite: "#232120", surface: "#33302D", line: "#423F3A",
+    ink: "#ECE7DE", ink2: "#B5AFA5", ink3: "#A39D93",
+    acento: "#D99079", acentoSuave: "#3C2E28", acentoBorda: "#8A6152", // borda dos botões secundários: acento a meia força
+    ok: "#A6C29A", rev: "#9BC3B9", card: "#A3B9D6", star: "#DABA78",
+    amber: "#D4AA68", amberSoft: "#3B3328", red: "#E8A097",
+    cumprido: "#93C18C", falta: "#B3665D", contorno: "#8C867C", // gráfico de barras: cumprido, não cumprido, contorno
+    veu: "rgba(18,17,16,0.72)",
 };
 // fontes: serifa para títulos e conteúdo (como a do Claude; Georgia é a alternativa livre), sans para a interface
 const SANS = "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
 const SERIF = "Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Times New Roman', serif";
 // cor do anel conforme a porcentagem cumprida: vermelho → laranja → amarelo → verde
-const ESCALA_PROGRESSO = [[0, "#E5675F"], [1 / 3, "#E8904F"], [2 / 3, "#E6C35C"], [1, "#7FC27B"]];
+const ESCALA_PROGRESSO = [[0, "#D9776F"], [1 / 3, "#DD9B6E"], [2 / 3, "#D9BF7A"], [1, "#8FC08A"]];
 function corDoProgresso(pct) {
     const p = Math.min(1, Math.max(0, Number(pct) || 0));
     let i = 0;
@@ -1652,7 +1652,7 @@ function corDoProgresso(pct) {
     const a = rgb(c0), b = rgb(c1);
     return "#" + a.map((v, k) => Math.round(v + (b[k] - v) * t).toString(16).padStart(2, "0")).join("").toUpperCase();
 }
-const AREAS = { "CLÍNICA": "#CDBFA8", "CIRURGIA": "#86A9CF", "PEDIATRIA": "#D490AE", "GO": "#A992D4", "PREVENTIVA": "#93BC80" };
+const AREAS = { "CLÍNICA": "#CDBFA8", "CIRURGIA": "#94AFCF", "PEDIATRIA": "#CF9DB3", "GO": "#AE9CCF", "PREVENTIVA": "#9DBD8E" };
 const areaColor = (a) => AREAS[a] || C.ink2;
 const NOME_AREA = { "CLÍNICA": "Clínica", "CIRURGIA": "Cirurgia", "PEDIATRIA": "Pediatria", "GO": "Ginecologia e Obstetrícia", "PREVENTIVA": "Preventiva" };
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -3976,7 +3976,7 @@ function App() {
         estudo && React.createElement(TelaEstudo, { filtro: estudo.filtro, titulo: estudo.titulo, fechar: () => setEstudo(null), editar: (n) => setEditando(n) }),
         editando !== undefined && React.createElement(EditorNota, { key: editando ? editando.id : "nova", nota: editando, fechar: () => setEditando(undefined), sugestoes: sugestoesCartao }),
         !estudo && editando === undefined && aba !== "dados" && React.createElement("button", { "aria-label": "Novo flashcard", onClick: () => setEditando(null), style: { position: "fixed", right: 16, bottom: 68, zIndex: 25, width: 54, height: 54, borderRadius: 27, border: "none", cursor: "pointer",
-                background: C.acento, color: C.noite, fontSize: 30, lineHeight: 1, fontFamily: SANS, boxShadow: "0 4px 14px rgba(0,0,0,0.45)" } }, "+"),
+                background: C.acento, color: C.noite, fontSize: 30, lineHeight: 1, fontFamily: SANS, boxShadow: "0 4px 14px rgba(0,0,0,0.32)" } }, "+"),
         React.createElement("nav", { style: { position: "fixed", bottom: 0, left: 0, right: 0, display: "flex", background: C.surface, borderTop: `1px solid ${C.line}`, zIndex: 20 } }, abas.map(([k, l]) => (React.createElement("button", { key: k, onClick: () => setAba(k), style: {
                 flex: 1, padding: "12px 2px 16px", border: "none", background: "none", fontFamily: SANS, fontSize: 11.5,
                 cursor: "pointer", color: aba === k ? C.acento : C.ink2, fontWeight: aba === k ? 650 : 450,
@@ -4071,7 +4071,7 @@ function Modal({ rotulo, topo, titulo, texto, children, rodape }) {
     return (React.createElement("div", { role: "dialog", "aria-modal": "true", "aria-label": rotulo, style: { position: "fixed", inset: 0, zIndex: 50, background: C.veu, display: "flex",
             alignItems: "flex-start", justifyContent: "center", overflowY: "auto", padding: "28px 12px" } },
         React.createElement("div", { style: { background: C.surface, width: "100%", maxWidth: 460, padding: "18px 16px 0", border: `1px solid ${C.line}`,
-                borderRadius: 14, boxShadow: "0 12px 40px rgba(0,0,0,0.45)" } },
+                borderRadius: 14, boxShadow: "0 12px 40px rgba(0,0,0,0.32)" } },
             React.createElement("div", { style: { fontSize: 11.5, color: C.ink2, letterSpacing: "0.02em" } }, topo),
             React.createElement("div", { style: { fontFamily: SERIF, fontSize: 21, margin: "6px 0 5px", lineHeight: 1.25 } }, titulo),
             React.createElement("div", { style: nota(0) }, texto),
@@ -5247,7 +5247,7 @@ const CAMPO = { width: "100%", padding: "9px 11px", border: `1px solid ${C.line}
     background: C.noite, color: C.ink, colorScheme: "dark", boxSizing: "border-box", borderRadius: 8 };
 const BOTAO = { background: C.acento, color: C.noite, border: "none", padding: "10px 14px", fontSize: 13.5, cursor: "pointer",
     fontFamily: SANS, fontWeight: 600, borderRadius: 8 };
-const BOTAO2 = { ...BOTAO, background: "transparent", color: C.acento, border: `1px solid ${C.acento}` };
+const BOTAO2 = { ...BOTAO, background: "transparent", color: C.acento, border: `1px solid ${C.acentoBorda}` };
 const nota = (mt = 7, cor = C.ink2) => ({ fontSize: 12, color: cor, marginTop: mt, lineHeight: 1.5 });
 const rotulo = { fontSize: 12.5, color: C.ink2, display: "block" };
 const Secao = ({ titulo, cor, children }) => (React.createElement(React.Fragment, null,
@@ -6538,10 +6538,17 @@ function lerCartoesTexto(texto) {
    ============================================================ */
 // o cartão é desenhado num shadow DOM: o CSS dos tipos de nota do Anki não vaza para o app (nem o do app para o cartão)
 const CSS_CARTAO = `:host{display:block}
-.card{font-family:${SANS};font-size:20px;line-height:1.45;text-align:center;color:#FAF9F5;background:transparent;padding:4px 2px;overflow-wrap:anywhere}
-img{max-width:100%;height:auto;border-radius:6px;cursor:zoom-in} .cloze{font-weight:700;color:#8FAFD8}
-hr#answer{border:none;border-top:1px solid #45443F;margin:14px 0} a{color:#E08566}
-table{margin:auto;border-collapse:collapse} td,th{border:1px solid #45443F;padding:4px 6px}`;
+.card{font-family:${SANS};font-size:20px;line-height:1.45;text-align:center;color:${C.ink};background:transparent;padding:4px 2px;overflow-wrap:anywhere}
+img{max-width:100%;height:auto;border-radius:6px;cursor:zoom-in} .cloze{font-weight:700;color:${C.card}}
+hr#answer{border:none;border-top:1px solid ${C.line};margin:14px 0} a{color:${C.acento}}
+table{margin:auto;border-collapse:collapse} td,th{border:1px solid ${C.line};padding:4px 6px}
+details{margin-top:6px} summary{cursor:pointer;color:${C.ink2};font-size:.8em}`;
+// O CSS padrão dos tipos de nota do Anki (".card { color: black; background-color: white }") passa a seguir o tema
+// escuro do app, em vez de um cartão branco sobre o fundo escuro; um CSS com outras cores fica como o baralho definiu.
+function cssPadraoAnki(css) {
+    return [...String(css || "").matchAll(/(^|[\s,}])\.card\s*\{([^}]*)\}/gi)].some((m) => /(^|[;\s{])color\s*:\s*(black|#000(000)?)\s*(;|$)/i.test(m[2]) && /background(-color)?\s*:\s*(white|#fff(fff)?)\s*(;|$)/i.test(m[2]));
+}
+const CSS_TEMA_ESCURO = `\n.card{color:${C.ink}!important;background-color:transparent!important} .cloze{color:${C.card}!important}`;
 function HtmlCartao({ html, css, ampliar }) {
     const ref = useRef(null);
     useEffect(() => {
@@ -6549,7 +6556,7 @@ function HtmlCartao({ html, css, ampliar }) {
         if (!el)
             return;
         const raiz = el.shadowRoot || el.attachShadow({ mode: "open" });
-        raiz.innerHTML = `<style>${CSS_CARTAO}\n${String(css || "").replace(/<\/style/gi, "")}</style><div class="card nightMode night_mode">${prepararHtml(html)}</div>`;
+        raiz.innerHTML = `<style>${CSS_CARTAO}\n${String(css || "").replace(/<\/style/gi, "")}${cssPadraoAnki(css) ? CSS_TEMA_ESCURO : ""}</style><div class="card nightMode night_mode">${prepararHtml(html)}</div>`;
         let vivo = true;
         raiz.querySelectorAll("img[data-nome]").forEach(async (img) => {
             const nome = decod(img.getAttribute("data-nome") || "");
