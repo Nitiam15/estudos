@@ -221,6 +221,12 @@ A aba **Cartões** guarda e agenda os flashcards no próprio app, sem depender d
   o que foi digitado. **Prévia** mostra a frente e o verso como vão aparecer na revisão.
 - **Importar texto**: cartões montados fora (por exemplo, pelo Claude), uma nota por linha (frente, TAB, verso,
   etiquetas) ou JSON, com as imagens citadas por `<img src="nome-do-arquivo.jpg">` e escolhidas junto.
+- **Lotes do Claude**: a conversa de flashcards publica cada lote aprovado na pasta `lotes/` deste site, cifrado
+  (AES-256-GCM): o repositório é público, e só quem tem a chave lê. A chave entra uma vez, pelo link que o Claude
+  manda (`…/estudos/#chave-lotes=…`) ou colada em Cartões › Ajustes, e vale para todos os aparelhos da conta. Os
+  lotes novos aparecem no alto da aba Cartões, com **Importar**. Cada nota é identificada pelo GUID do lote:
+  reimportar um lote corrigido atualiza o texto sem perder agendamento nem respostas, e a nota que saiu do lote é
+  apagada. Um lote importado num aparelho não aparece de novo nos outros.
 - **Plano**: com “Usar os flashcards do app” ligado, as revisões da semana são conferidas pelos cartões daqui (mesma
   associação aula → baralho de Dados → Anki), a leitura do Anki fica desligada e o cartão **Hoje** mostra os
   flashcards do dia e reserva tempo para os que não estão nas revisões do plano.

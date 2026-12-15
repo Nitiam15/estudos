@@ -1,5 +1,5 @@
 const { useState, useEffect, useMemo, useCallback, useRef } = React;
-const APP_VERSION = "2.2.0";
+const APP_VERSION = "2.3.0";
 
 /* ============================================================
    PLANEJAMENTO DE ESTUDOS — provas de residência (Unifesp e USP-SP)
@@ -2015,6 +2015,16 @@ function App() {
     document.addEventListener("visibilitychange", v);
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", v); };
   }, [pronto, lerAnki]);
+  // link da chave dos lotes do Claude (#chave-lotes=…): a chave fica na configuração (vale para todos os aparelhos)
+  // e sai do endereço; o trecho depois do # não vai para o servidor
+  useEffect(() => {
+    if (!pronto) return;
+    const m = location.hash.match(/chave-lotes=([\w-]{16,})/);
+    if (!m) return;
+    history.replaceState(null, "", location.pathname + location.search);
+    setCfg((c) => ({ ...c, cartoes: { ...((c && c.cartoes) || {}), chaveLotes: m[1] } }));
+    setAba("cartoes");
+  }, [pronto]);
   // arquivo compartilhado com o app (AnkiDroid › Exportar › compartilhar): o service worker o guarda e abre o app
   useEffect(() => {
     if (!pronto || !/[?&]anki-compartilhado/.test(location.search)) return;

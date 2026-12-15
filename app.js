@@ -1617,7 +1617,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 
 "use strict";
 const { useState, useEffect, useMemo, useCallback, useRef } = React;
-const APP_VERSION = "2.2.0";
+const APP_VERSION = "2.3.0";
 /* ============================================================
    PLANEJAMENTO DE ESTUDOS — provas de residência (Unifesp e USP-SP)
    Cronograma padrão: MEDPlanner | MEDCURSO 2026 (Notion); outro curso entra pelo importador
@@ -4196,6 +4196,18 @@ function App() {
         document.addEventListener("visibilitychange", v);
         return () => { clearInterval(t); document.removeEventListener("visibilitychange", v); };
     }, [pronto, lerAnki]);
+    // link da chave dos lotes do Claude (#chave-lotes=…): a chave fica na configuração (vale para todos os aparelhos)
+    // e sai do endereço; o trecho depois do # não vai para o servidor
+    useEffect(() => {
+        if (!pronto)
+            return;
+        const m = location.hash.match(/chave-lotes=([\w-]{16,})/);
+        if (!m)
+            return;
+        history.replaceState(null, "", location.pathname + location.search);
+        setCfg((c) => ({ ...c, cartoes: { ...((c && c.cartoes) || {}), chaveLotes: m[1] } }));
+        setAba("cartoes");
+    }, [pronto]);
     // arquivo compartilhado com o app (AnkiDroid › Exportar › compartilhar): o service worker o guarda e abre o app
     useEffect(() => {
         if (!pronto || !/[?&]anki-compartilhado/.test(location.search))
@@ -6837,6 +6849,91 @@ function lerCartoesTexto(texto) {
     return tab.map((c) => ({ frente: c[0] || "", verso: c[1] || "", baralho: "", tags: String(c[2] || "").split(/\s+/).filter(Boolean) }))
         .filter((c) => c.frente.trim());
 }
+/* ---------- lotes do Claude: cartões enviados direto ao app ----------
+   O Claude, no projeto de flashcards, publica cada lote aprovado na pasta lotes/ deste site, cifrado (AES-GCM com
+   chave derivada da "chave dos lotes" por PBKDF2): o repositório é público, e só quem tem a chave lê. O índice
+   (lotes/indice.bin) lista os lotes; o app importa os novos ou reenviados e guarda o que já importou na configuração,
+   que sincroniza entre os aparelhos (um lote importado num aparelho não é importado de novo no outro). */
+const LOTES_SAL = "estudos-lotes-v1", LOTES_ITER = 200000, LOTES_MAGICO = "ELT1";
+const Lotes = {
+    _k: null, _kTexto: null,
+    async chave(texto) {
+        if (this._kTexto === texto && this._k)
+            return this._k;
+        const enc = new TextEncoder();
+        const base = await crypto.subtle.importKey("raw", enc.encode(texto), "PBKDF2", false, ["deriveKey"]);
+        this._k = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: enc.encode(LOTES_SAL), iterations: LOTES_ITER, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+        this._kTexto = texto;
+        return this._k;
+    },
+    // arquivo: "ELT1" + nonce (12 bytes) + JSON comprimido (gzip) e cifrado
+    async abrir(buf, texto) {
+        const b = new Uint8Array(buf), mag = new TextEncoder().encode(LOTES_MAGICO);
+        if (b.length < 32 || mag.some((x, i) => b[i] !== x))
+            throw new Error("arquivo de lote inválido");
+        let claro;
+        try {
+            claro = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b.slice(4, 16), additionalData: mag }, await this.chave(texto), b.slice(16));
+        }
+        catch {
+            throw new Error("a chave dos lotes não abre este arquivo (confira a chave em Ajustes)");
+        }
+        const txt = await new Response(new Blob([claro]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+        return JSON.parse(txt);
+    },
+    async baixar(nome, texto) {
+        const r = await fetch(`lotes/${nome}?t=${Date.now()}`, { cache: "no-store" });
+        if (r.status === 404)
+            return null;
+        if (!r.ok)
+            throw new Error(`não foi possível baixar ${nome} (HTTP ${r.status})`);
+        return this.abrir(await r.arrayBuffer(), texto);
+    },
+    async indice(texto) {
+        const d = await this.baixar("indice.bin", texto);
+        return d && Array.isArray(d.lotes) ? d.lotes.filter((l) => l && l.id && l.arquivo && /^[\w.-]+$/.test(l.arquivo)) : [];
+    },
+    pendentes(lista, feitos) { return lista.filter((l) => (feitos || {})[l.id] !== l.hash); },
+    // nota: id fixo pelo GUID do lote. Reenviar um lote corrigido troca o texto e mantém o agendamento e as respostas;
+    // nota que saiu do lote é apagada (as respostas dela ficam no histórico)
+    notasDoLote(d, agora = Date.now()) {
+        const ids = new Set();
+        const notas = (d.notas || []).filter((n) => n && n.guid && n.frente).map((n, i) => {
+            const id = "g_" + String(n.guid).replace(/[^\w.-]/g, "_"), ex = Cartoes.notas.get(id);
+            ids.add(id);
+            const omissao = n.modelo === "omissao" || (n.modelo !== "basico" && numerosOmissao(n.frente).length > 0);
+            return { ...(ex || {}), id, modelo: omissao ? "m_omissao" : "m_basico", campos: [String(n.frente), String(n.verso || "")],
+                baralho: String(n.baralho || d.titulo || "Lotes do Claude"), tags: Array.isArray(n.tags) ? n.tags.map(String) : [],
+                criadaEm: ex ? ex.criadaEm : agora + i, origem: "lote:" + d.id, base: ex ? ex.base || {} : {}, apagada: false };
+        });
+        const sairam = [...Cartoes.notas.values()].filter((n) => n.origem === "lote:" + d.id && !ids.has(n.id) && !n.apagada)
+            .map((n) => ({ ...n, apagada: true }));
+        return { notas, sairam, novas: notas.filter((n) => !Cartoes.notas.has(n.id)).length };
+    },
+    async importar(meta, texto, progresso = (_m) => { }) {
+        progresso(`Baixando ${meta.titulo || meta.id}…`);
+        const d = await this.baixar(meta.arquivo, texto);
+        if (!d || d.formato !== "lote-estudos" || d.id !== meta.id)
+            throw new Error(`o arquivo do lote ${meta.id} não confere com o índice`);
+        const nomes = Object.keys(d.midia || {});
+        for (let i = 0; i < nomes.length; i++) {
+            if (i % 5 === 0)
+                progresso(`Imagens ${i + 1} de ${nomes.length}…`);
+            const bin = Uint8Array.from(atob(d.midia[nomes[i]]), (ch) => ch.charCodeAt(0));
+            const tipo = bin[0] === 0x89 ? "image/png" : bin[0] === 0xff ? "image/jpeg" : bin[8] === 0x57 && bin[9] === 0x45 ? "image/webp" : tipoPeloNome(nomes[i]);
+            await Cartoes.guardarMidia(nomes[i], await comprimirImagem(new Blob([bin], { type: tipo })));
+        }
+        const { notas, sairam, novas } = this.notasDoLote(d);
+        for (let i = 0; i < notas.length; i += 500) {
+            progresso(`Gravando notas ${Math.min(i + 500, notas.length)} de ${notas.length}…`);
+            await Cartoes.salvarNotas(notas.slice(i, i + 500), true, false);
+        }
+        if (sairam.length)
+            await Cartoes.salvarNotas(sairam, true, false);
+        Cartoes._emit();
+        return { notas: notas.length, novas, atualizadas: notas.length - novas, removidas: sairam.length, imagens: nomes.length };
+    },
+};
 /* ============================================================
    FLASHCARDS — interface
    ============================================================ */
@@ -7540,6 +7637,64 @@ function ImportarTexto({ concluido }) {
             cartoes.length || "",
             " notas")));
 }
+// lotes do Claude pendentes (nada aparece sem a chave ou sem lote novo)
+function LotesClaude({ cfg, setCfg, concluido }) {
+    const cc = cfgCartoes(cfg), chave = cc.chaveLotes || "";
+    const [lista, setLista] = useState(null), [msg, setMsg] = useState(""), [erro, setErro] = useState(""), [ocupado, setOcupado] = useState(false);
+    useEffect(() => {
+        if (!chave || !navigator.onLine)
+            return;
+        let vivo = true;
+        Lotes.indice(chave).then((l) => { if (vivo) {
+            setLista(l);
+            setErro("");
+        } }).catch((e) => { if (vivo)
+            setErro(e.message || String(e)); });
+        return () => { vivo = false; };
+    }, [chave]);
+    if (!chave)
+        return null;
+    const pend = lista ? Lotes.pendentes(lista, cc.lotes) : [];
+    if (!erro && !pend.length && !msg)
+        return null;
+    const importar = async (alvo) => {
+        setOcupado(true);
+        setErro("");
+        let tot = { notas: 0, novas: 0, atualizadas: 0, removidas: 0, imagens: 0 };
+        try {
+            for (const l of alvo) {
+                const r = await Lotes.importar(l, chave, setMsg);
+                Object.keys(tot).forEach((k) => { tot[k] += r[k]; });
+                setCfg((c) => { const x = cfgCartoes(c); return { ...c, cartoes: { ...x, lotes: { ...(x.lotes || {}), [l.id]: l.hash } } }; });
+            }
+            setMsg(`Importado: ${tot.notas} notas (${tot.novas} novas, ${tot.atualizadas} atualizadas${tot.removidas ? `, ${tot.removidas} retiradas` : ""}), ${tot.imagens} imagens.`);
+            concluido && concluido();
+        }
+        catch (e) {
+            setErro(e.message || String(e));
+            setMsg("");
+        }
+        setOcupado(false);
+    };
+    return (React.createElement("div", { style: { ...CARTAO, marginBottom: 10, borderColor: C.acentoBorda } },
+        React.createElement("div", { style: { fontFamily: SERIF, fontSize: 16 } }, "Lotes do Claude"),
+        pend.map((l) => (React.createElement("div", { key: l.id, style: { display: "flex", alignItems: "center", gap: 10, marginTop: 8 } },
+            React.createElement("div", { style: { flex: 1, fontSize: 13 } },
+                l.titulo || l.id,
+                React.createElement("div", { style: { fontSize: 11.5, color: C.ink2 } },
+                    l.cartoes || 0,
+                    " cart\u00F5es",
+                    l.imagens ? ` · ${l.imagens} imagens` : "",
+                    l.tamanho ? ` · ${fmtTam(l.tamanho)}` : "",
+                    (cc.lotes || {})[l.id] ? " · versão corrigida" : "")),
+            React.createElement("button", { disabled: ocupado, style: { ...BOTAO2, padding: "6px 11px", fontSize: 12.5 }, onClick: () => importar([l]) }, "Importar")))),
+        pend.length > 1 && React.createElement("button", { disabled: ocupado, style: { ...BOTAO, width: "100%", marginTop: 10 }, onClick: () => importar(pend) },
+            "Importar todos (",
+            pend.length,
+            ")"),
+        msg && React.createElement("div", { style: { ...nota(8), color: C.acento } }, msg),
+        erro && React.createElement("div", { style: { ...nota(8), color: C.red } }, erro)));
+}
 function AjustesCartoes({ cfg, setCfg }) {
     const cc = cfgCartoes(cfg);
     const mudar = (o) => setCfg((c) => ({ ...c, cartoes: { ...cfgCartoes(c), ...o } }));
@@ -7561,7 +7716,10 @@ function AjustesCartoes({ cfg, setCfg }) {
         React.createElement("div", { style: nota(4) },
             "Probabilidade de lembrar no dia da revis\u00E3o. Mais alta: mais revis\u00F5es por dia. 90% \u00E9 o padr\u00E3o do FSRS; acima de 95% a carga cresce depressa. Os intervalos n\u00E3o passam da data da prova (",
             cfg.dataProva ? fmt(cfg.dataProva) : "não definida",
-            "). Como no Anki, a data de cada revis\u00E3o varia alguns dias (at\u00E9 \u00B115%); aqui a varia\u00E7\u00E3o favorece os dias com mais tempo de estudo pela escala, e dias \u201Csem estudo\u201D n\u00E3o recebem revis\u00F5es.")));
+            "). Como no Anki, a data de cada revis\u00E3o varia alguns dias (at\u00E9 \u00B115%); aqui a varia\u00E7\u00E3o favorece os dias com mais tempo de estudo pela escala, e dias \u201Csem estudo\u201D n\u00E3o recebem revis\u00F5es."),
+        React.createElement("label", { style: { ...rotulo, marginTop: 12 } }, "Chave dos lotes do Claude"),
+        React.createElement("input", { "aria-label": "Chave dos lotes do Claude", style: { ...CAMPO, marginTop: 5, fontFamily: "monospace" }, value: cc.chaveLotes || "", placeholder: "cole a chave (ou abra o link que o Claude mandou)", autoComplete: "off", spellCheck: false, onChange: (e) => mudar({ chaveLotes: e.target.value.trim() }) }),
+        React.createElement("div", { style: nota(4) }, "Com a chave, os lotes de cart\u00F5es aprovados na conversa de flashcards aparecem no alto desta aba para importar. Vale para todos os aparelhos da conta.")));
 }
 function PainelCartoes({ cfg, setCfg, estudar, editar }) {
     const v = useCartoes();
@@ -7584,6 +7742,7 @@ function PainelCartoes({ cfg, setCfg, estudar, editar }) {
         modelos: [...Cartoes.modelos.values()], notas: [...Cartoes.notas.values()], revisoes: Object.fromEntries(Cartoes.revisoes) }));
     const botaoSecao = (k, l) => React.createElement("button", { key: k, onClick: () => setSecao(secao === k ? "" : k), style: { ...BOTAO2, padding: "7px 11px", fontSize: 12.5, ...(secao === k ? { background: C.acento, color: C.noite } : {}) } }, l);
     return (React.createElement("div", { style: { paddingTop: 14 } },
+        React.createElement(LotesClaude, { cfg: cfg, setCfg: setCfg, concluido: ativar }),
         React.createElement("div", { style: CARTAO },
             React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "baseline" } },
                 React.createElement("span", { style: { fontFamily: SERIF, fontSize: 18 } }, "Flashcards de hoje"),
