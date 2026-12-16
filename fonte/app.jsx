@@ -1,5 +1,5 @@
 const { useState, useEffect, useMemo, useCallback, useRef } = React;
-const APP_VERSION = "2.3.0";
+const APP_VERSION = "2.4.0";
 
 /* ============================================================
    PLANEJAMENTO DE ESTUDOS — provas de residência (Unifesp e USP-SP)
@@ -1435,8 +1435,12 @@ function separarBonus(cel) {
     return conhecidos >= Math.ceil(pedacos.length / 2) ? pedacos : [p];
   });
 }
-// texto do arquivo -> { curso, resumo } ou { erro }
-function montarCurso(texto, { nome, inicio }) {
+// texto do arquivo -> { curso, resumo } ou { erro }; um arquivo de formato inesperado vira mensagem, não exceção
+function montarCurso(texto, opc) {
+  try { return montarCursoBruto(texto, opc); }
+  catch (e) { return { erro: "Formato não reconhecido: " + (e && e.message ? e.message : e) }; }
+}
+function montarCursoBruto(texto, { nome, inicio }) {
   let aulas = [], bonusLista = [];
   const bruto = String(texto || "").trim();
   if (!bruto) return { erro: "Arquivo vazio." };
@@ -2097,6 +2101,7 @@ function App() {
         {aba === "plano" && <PlanoSemanal plano={plano} segAtual={segAtual} cfg={cfg} escala={escala} hoje={hoje}
           marcarDia={marcarDia} confirmarMes={confirmarMes} irParaDados={() => setAba("dados")} />}
         {aba === "cartoes" && <PainelCartoes cfg={cfg} setCfg={setCfg} estudar={estudar} editar={(n) => setEditando(n)} />}
+        <AvaliacoesAuto cfg={cfg} />
         {aba === "bonus" && <Bonus bonus={bonus} cfg={cfg} setCfg={setCfg}
           toggle={(id) => setBonus((bs) => bs.map((x) => x.id === id ? { ...x, feito: !x.feito } : x))} />}
         {aba === "mapa" && <Mapa blocos={blocos} recuar={recuar} avancar={avancar} cfg={cfg} adiados={adiados}
@@ -3513,4 +3518,29 @@ const Vazio = ({ texto }) => (
   <div style={{ background: C.surface, padding: "16px 14px", fontSize: 13.5, color: C.ink2, lineHeight: 1.5, borderRadius: 12 }}>{texto}</div>);
 
 /* ---------- montagem ---------- */
-ReactDOM.createRoot(document.getElementById("raiz")).render(<App />);
+// Erro ao desenhar a tela: em vez de uma página em branco, avisa, mostra o erro e oferece recarregar ou baixar o
+// backup do plano (os dados continuam no aparelho e na nuvem; nada é apagado aqui)
+class Protecao extends React.Component {
+  constructor(p) { super(p); this.state = { erro: null }; }
+  static getDerivedStateFromError(erro) { return { erro }; }
+  componentDidCatch(erro, info) { try { console.error(erro, info && info.componentStack); } catch {} }
+  render() {
+    const e = this.state.erro;
+    if (!e) return this.props.children;
+    const backup = () => baixar("estudos-backup-emergencia.json", lsGet(KEY) || "{}");
+    return (
+      <div role="alert" style={{ fontFamily: SANS, background: C.base, color: C.ink, minHeight: "100vh", padding: "32px 18px" }}>
+        <div style={{ fontFamily: SERIF, fontSize: 22 }}>Algo deu errado ao mostrar o app</div>
+        <div style={{ ...nota(8), fontSize: 13.5 }}>Seus dados continuam guardados no aparelho e na nuvem. Recarregue; se o erro voltar,
+          baixe o backup e mande a mensagem abaixo para o Claude.</div>
+        <pre style={{ whiteSpace: "pre-wrap", fontSize: 12, color: C.red, background: C.noite, padding: 10, borderRadius: 8, marginTop: 12 }}>
+          {String((e && e.message) || e)} · versão {APP_VERSION}</pre>
+        <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+          <button style={{ ...BOTAO, flex: 1 }} onClick={() => location.reload()}>Recarregar</button>
+          <button style={{ ...BOTAO2, flex: 1 }} onClick={backup}>Baixar backup do plano</button>
+        </div>
+      </div>);
+  }
+}
+
+ReactDOM.createRoot(document.getElementById("raiz")).render(<Protecao><App /></Protecao>);

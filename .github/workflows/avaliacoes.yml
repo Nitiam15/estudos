@@ -1,0 +1,26 @@
+# Copia o relatório de avaliações dos flashcards (gravado cifrado pelo app no Firestore) para o ramo "avaliacoes",
+# que a conversa de flashcards lê. Roda a cada hora e quando o ramo "avaliacoes-pedido" recebe um push (pedido do
+# Claude antes de criar cartões). Não mexe no site: o GitHub Pages publica só o ramo main.
+name: Avaliações dos flashcards
+on:
+  schedule:
+    - cron: "23 * * * *"
+  push:
+    branches: [avaliacoes-pedido]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: avaliacoes
+  cancel-in-progress: false
+jobs:
+  copiar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copiar do Firestore para o ramo avaliacoes
+        env:
+          REMOTO: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git
+          PEDIDO: ${{ github.event_name == 'push' && github.sha || '' }}
+        run: python3 .github/copiar_avaliacoes.py

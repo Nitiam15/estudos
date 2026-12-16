@@ -1617,7 +1617,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 
 "use strict";
 const { useState, useEffect, useMemo, useCallback, useRef } = React;
-const APP_VERSION = "2.3.0";
+const APP_VERSION = "2.4.0";
 /* ============================================================
    PLANEJAMENTO DE ESTUDOS — provas de residência (Unifesp e USP-SP)
    Cronograma padrão: MEDPlanner | MEDCURSO 2026 (Notion); outro curso entra pelo importador
@@ -3412,8 +3412,16 @@ function separarBonus(cel) {
         return conhecidos >= Math.ceil(pedacos.length / 2) ? pedacos : [p];
     });
 }
-// texto do arquivo -> { curso, resumo } ou { erro }
-function montarCurso(texto, { nome, inicio }) {
+// texto do arquivo -> { curso, resumo } ou { erro }; um arquivo de formato inesperado vira mensagem, não exceção
+function montarCurso(texto, opc) {
+    try {
+        return montarCursoBruto(texto, opc);
+    }
+    catch (e) {
+        return { erro: "Formato não reconhecido: " + (e && e.message ? e.message : e) };
+    }
+}
+function montarCursoBruto(texto, { nome, inicio }) {
     let aulas = [], bonusLista = [];
     const bruto = String(texto || "").trim();
     if (!bruto)
@@ -4286,6 +4294,7 @@ function App() {
             aba === "semana" && React.createElement(Semana, { plano: plano, cfg: cfg, registro: registro, segAtual: segAtual, concluir: concluir, desfazer: desfazer, anki: ankiEfetivo, trocarBonus: trocarBonus, manterBonus: marcarPerguntado, bonusAdiado: bonusAdiado, abrirManter: regAtual ? () => setManterAberto(true) : null, dias: dias, hoje: hoje, questoes: questoes, registrarQuestoes: registrarQuestoes, irParaEscala: () => setAba("plano"), flash: cartoesAtivos ? { estudar: () => estudar(null, "Todos os baralhos") } : null, leitorAnki: !cartoesAtivos && locAnki.ativo ? { fonte: fonteAnki(locAnki), msg: ankiMsg, ler: lerAnki, dono: (outroLeitor(cfg) || {}).nome } : null }),
             aba === "plano" && React.createElement(PlanoSemanal, { plano: plano, segAtual: segAtual, cfg: cfg, escala: escala, hoje: hoje, marcarDia: marcarDia, confirmarMes: confirmarMes, irParaDados: () => setAba("dados") }),
             aba === "cartoes" && React.createElement(PainelCartoes, { cfg: cfg, setCfg: setCfg, estudar: estudar, editar: (n) => setEditando(n) }),
+            React.createElement(AvaliacoesAuto, { cfg: cfg }),
             aba === "bonus" && React.createElement(Bonus, { bonus: bonus, cfg: cfg, setCfg: setCfg, toggle: (id) => setBonus((bs) => bs.map((x) => x.id === id ? { ...x, feito: !x.feito } : x)) }),
             aba === "mapa" && React.createElement(Mapa, { blocos: blocos, recuar: recuar, avancar: avancar, cfg: cfg, adiados: adiados, questoes: questoes, registrarQuestoes: registrarQuestoes }),
             aba === "dados" && React.createElement(Dados, { estado: atual.current, aplicarEstado: aplicarEstado, setCfg: setCfg, setBlocos: setBlocos, setAdiados: setAdiados, plano: plano, hoje: hoje, sync: sync, lerAnki: lerAnki, ankiMsg: ankiMsg, locAnki: cartoesAtivos ? { ...locAnki, baralhos: baralhosApp } : locAnki, setLocAnki: setLocAnki, trocarCurso: trocarCurso })),
@@ -5578,6 +5587,32 @@ const Aviso = ({ cor = C.amber, fundo = C.amberSoft, children }) => (React.creat
 const SecaoTitulo = ({ texto, cor }) => (React.createElement("h2", { style: { fontFamily: SERIF, fontSize: 16, fontWeight: 500, color: cor || C.ink, margin: "20px 0 10px", lineHeight: 1.3 } }, texto));
 const Vazio = ({ texto }) => (React.createElement("div", { style: { background: C.surface, padding: "16px 14px", fontSize: 13.5, color: C.ink2, lineHeight: 1.5, borderRadius: 12 } }, texto));
 /* ---------- montagem ---------- */
+// Erro ao desenhar a tela: em vez de uma página em branco, avisa, mostra o erro e oferece recarregar ou baixar o
+// backup do plano (os dados continuam no aparelho e na nuvem; nada é apagado aqui)
+class Protecao extends React.Component {
+    constructor(p) { super(p); this.state = { erro: null }; }
+    static getDerivedStateFromError(erro) { return { erro }; }
+    componentDidCatch(erro, info) { try {
+        console.error(erro, info && info.componentStack);
+    }
+    catch { } }
+    render() {
+        const e = this.state.erro;
+        if (!e)
+            return this.props.children;
+        const backup = () => baixar("estudos-backup-emergencia.json", lsGet(KEY) || "{}");
+        return (React.createElement("div", { role: "alert", style: { fontFamily: SANS, background: C.base, color: C.ink, minHeight: "100vh", padding: "32px 18px" } },
+            React.createElement("div", { style: { fontFamily: SERIF, fontSize: 22 } }, "Algo deu errado ao mostrar o app"),
+            React.createElement("div", { style: { ...nota(8), fontSize: 13.5 } }, "Seus dados continuam guardados no aparelho e na nuvem. Recarregue; se o erro voltar, baixe o backup e mande a mensagem abaixo para o Claude."),
+            React.createElement("pre", { style: { whiteSpace: "pre-wrap", fontSize: 12, color: C.red, background: C.noite, padding: 10, borderRadius: 8, marginTop: 12 } },
+                String((e && e.message) || e),
+                " \u00B7 vers\u00E3o ",
+                APP_VERSION),
+            React.createElement("div", { style: { display: "flex", gap: 8, marginTop: 14 } },
+                React.createElement("button", { style: { ...BOTAO, flex: 1 }, onClick: () => location.reload() }, "Recarregar"),
+                React.createElement("button", { style: { ...BOTAO2, flex: 1 }, onClick: backup }, "Baixar backup do plano"))));
+    }
+}
 /* ============================================================
    FLASHCARDS NO APP
    Notas e cartões vivem no próprio app (IndexedDB no aparelho, Firestore na nuvem), com o
@@ -5607,6 +5642,19 @@ function fnv(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) {
     h ^= s.charCodeAt(i);
     h = Math.imul(h, 0x01000193);
 } return h >>> 0; }
+// conteúdo de frente e verso (o que o Claude manda num lote) → impressão curta, para saber se mudou. Compara o texto
+// e as imagens, não a marcação: abrir e salvar no editor (que reescreve o HTML) não conta como edição.
+const textoComparavel = (h) => String(h || "").replace(/<img[^>]*?(?:src|data-nome)=["']?([^"'>\s]+)[^>]*>/gi, " [img:$1] ")
+    .replace(/<br\s*\/?>|<\/(div|p|li)>/gi, " ").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/\s+/g, " ").trim();
+const hashTexto = (frente, verso) => fnv(textoComparavel(frente) + "\x1f" + textoComparavel(verso)).toString(36);
+const hashConteudo = (n) => hashTexto((n.campos || [])[0], (n.campos || [])[1]);
+// base com todos os cartões da nota suspensos (ou não): ocultar um cartão avaliado como mal feito
+function baseOculta(n, modelo, v) {
+    const base = { ...(n.base || {}) };
+    ordsDaNota(n, modelo).forEach((o) => { base[o] = { ...(base[o] || paraGravar(cartaoVazio(n.criadaEm || 0))), suspenso: !!v }; });
+    return base;
+}
 // 512 lotes: com 20 mil notas, ~40 por documento, longe do limite de 1 MiB do Firestore mesmo com notas longas
 const LOTES = 512;
 const loteDaNota = (id) => "l" + String(fnv(String(id)) % LOTES).padStart(3, "0");
@@ -5749,6 +5797,10 @@ const MODELOS_APP = {
             { nome: "Cartão 2", frente: "{{Verso}}", verso: "{{FrontSide}}<hr id=answer>{{Frente}}" }], css: "" },
     m_omissao: { id: "m_omissao", nome: "Omissão de palavras", tipo: 1, campos: ["Texto", "Extra"],
         modelos: [{ nome: "Omissão", frente: "{{cloze:Texto}}", verso: "{{cloze:Texto}}<br>{{Extra}}" }], css: "" },
+    // cartões dos lotes do Claude: "Minhas anotações" é do usuário e nunca é trocado ao reimportar o lote
+    m_claude: { id: "m_claude", nome: "Cartão do Claude", tipo: 0, campos: ["Frente", "Verso", "Minhas anotações"],
+        modelos: [{ nome: "Cartão 1", frente: "{{Frente}}", verso: "{{FrontSide}}<hr id=answer>{{Verso}}{{#Minhas anotações}}"
+                    + "<div class=anotacoes><div class=anotacoes-titulo>Minhas anotações</div>{{Minhas anotações}}</div>{{/Minhas anotações}}" }], css: "" },
 };
 // limpeza por texto (reserva para quando não há DOMParser; no navegador vale prepararHtml): os atributos só são
 // procurados dentro das tags, para não apagar texto comum como "onda = 3"
@@ -5767,6 +5819,7 @@ const entidades = (s) => String(s).replace(/&amp;/g, "&").replace(/&quot;/g, '"'
 // Limpeza pelo próprio navegador (DOMParser, sem executar nada): tira scripts, quadros, formulários, atributos on* e
 // endereços javascript:. Baralhos baixados da internet podem trazer scripts nos modelos; aqui eles não rodam.
 // As imagens saem sem src (o nome do arquivo vai para data-nome), para não pedir o arquivo ao servidor do app.
+const SVG_PROIBIDOS = new Set(["animate", "animatemotion", "animatetransform", "set", "discard", "handler", "listener", "foreignobject"]);
 function prepararHtml(html) {
     if (typeof DOMParser === "undefined")
         return limparHtml(html);
@@ -5774,11 +5827,20 @@ function prepararHtml(html) {
     doc.body.querySelectorAll("script,iframe,frame,frameset,object,embed,base,meta,link,form,input,button,textarea,select,noscript,template")
         .forEach((e) => e.remove());
     doc.body.querySelectorAll("*").forEach((e) => {
+        // animações do SVG podem trocar o href de um link para javascript: sem que o atributo apareça na marcação
+        if (SVG_PROIBIDOS.has(e.localName.toLowerCase())) {
+            e.remove();
+            return;
+        }
         [...e.attributes].forEach((a) => {
             const n = a.name.toLowerCase(), v = a.value.replace(/[\u0000-\u0020]/g, "").toLowerCase();
             if (n.startsWith("on") || n === "srcdoc" || n === "srcset" || (/^(javascript|vbscript|data:text)/.test(v) && /(href|src|action|background|poster|data)$/.test(n)))
                 e.removeAttribute(a.name);
         });
+        // <use> só para desenhos da própria imagem (#id), nunca para arquivos de fora
+        if (e.localName.toLowerCase() === "use")
+            ["href", "xlink:href"].forEach((a) => { if (!String(e.getAttribute(a) || "#").startsWith("#"))
+                e.removeAttribute(a); });
         if (e.tagName === "IMG" && e.hasAttribute("src")) {
             e.setAttribute("data-nome", e.getAttribute("src"));
             e.removeAttribute("src");
@@ -6122,6 +6184,13 @@ const Cartoes = {
     },
     // tempo médio por cartão (últimas 500 respostas; 10 s até haver histórico)
     segundosPorCartao() {
+        if (this._segMemo && this._segMemo[0] === this.revisoes && this._segMemo[1] === this.versao)
+            return this._segMemo[2];
+        const v = this._segundosPorCartao();
+        this._segMemo = [this.revisoes, this.versao, v];
+        return v;
+    },
+    _segundosPorCartao() {
         const d = [];
         this.revisoes.forEach((doc) => Object.values(doc || {}).forEach((r) => { if (Array.isArray(r) && r[3] > 0 && r[3] < 120e3)
             d.push([r[1], r[3]]); }));
@@ -6265,6 +6334,12 @@ const Cartoes = {
         if (sincronizar)
             CartoesSync.gravarModelos(lista);
     },
+    async ocultar(nota, v) {
+        const n = this.notas.get(nota.id);
+        if (!n)
+            return;
+        await this.salvarNotas([{ ...n, base: baseOculta(n, this.modelos.get(n.modelo), v) }]);
+    },
     async suspender(c, v) {
         const n = this.notas.get(c.nota.id);
         if (!n)
@@ -6276,6 +6351,20 @@ const Cartoes = {
         ordsDaNota(n, this.modelos.get(n.modelo)).forEach((o) => { if (!base[o])
             base[o] = paraGravar(cartaoVazio(n.criadaEm || 0)); });
         await this.salvarNotas([{ ...n, base }]);
+    },
+    // avaliação do usuário (👍/👎) guardada na nota, sincronizada como o resto; ocultar = suspender todos os cartões dela
+    async avaliar(nota, feedback, ocultar) {
+        const n = this.notas.get(nota.id);
+        if (!n)
+            return;
+        const novo = { ...n };
+        if (feedback)
+            novo.feedback = { ...feedback, em: Date.now(), hash: hashConteudo(n) };
+        else
+            delete novo.feedback;
+        if (ocultar !== undefined)
+            novo.base = baseOculta(n, this.modelos.get(n.modelo), ocultar);
+        await this.salvarNotas([novo]);
     },
     async guardarMidia(nome, blob, sincronizar = true) {
         await BancoCartoes.gravar("midia", [[nome, { tipo: blob.type || tipoPeloNome(nome), blob, tam: blob.size }]]);
@@ -6862,7 +6951,7 @@ const Lotes = {
             return this._k;
         const enc = new TextEncoder();
         const base = await crypto.subtle.importKey("raw", enc.encode(texto), "PBKDF2", false, ["deriveKey"]);
-        this._k = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: enc.encode(LOTES_SAL), iterations: LOTES_ITER, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+        this._k = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: enc.encode(LOTES_SAL), iterations: LOTES_ITER, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["decrypt", "encrypt"]);
         this._kTexto = texto;
         return this._k;
     },
@@ -6881,6 +6970,17 @@ const Lotes = {
         const txt = await new Response(new Blob([claro]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
         return JSON.parse(txt);
     },
+    // o mesmo formato, no sentido contrário (o relatório de avaliações que vai para o Claude)
+    async cifrar(obj, texto) {
+        const mag = new TextEncoder().encode(LOTES_MAGICO), iv = crypto.getRandomValues(new Uint8Array(12));
+        const gz = new Uint8Array(await new Response(new Blob([JSON.stringify(obj)]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
+        const c = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: mag }, await this.chave(texto), gz));
+        const out = new Uint8Array(4 + 12 + c.length);
+        out.set(mag);
+        out.set(iv, 4);
+        out.set(c, 16);
+        return out;
+    },
     async baixar(nome, texto) {
         const r = await fetch(`lotes/${nome}?t=${Date.now()}`, { cache: "no-store" });
         if (r.status === 404)
@@ -6894,21 +6994,59 @@ const Lotes = {
         return d && Array.isArray(d.lotes) ? d.lotes.filter((l) => l && l.id && l.arquivo && /^[\w.-]+$/.test(l.arquivo)) : [];
     },
     pendentes(lista, feitos) { return lista.filter((l) => (feitos || {})[l.id] !== l.hash); },
-    // nota: id fixo pelo GUID do lote. Reenviar um lote corrigido troca o texto e mantém o agendamento e as respostas;
-    // nota que saiu do lote é apagada (as respostas dela ficam no histórico)
+    // Nota: id fixo pelo GUID do lote. Reenviar um lote corrigido troca o texto e mantém o agendamento e as respostas.
+    // O que é do usuário não se perde: "Minhas anotações" (cartão do Claude) nunca é trocado; frente e verso editados
+    // no app ficam como ele deixou, e a versão nova do Claude fica guardada em loteNovo (o editor oferece usar);
+    // nota apagada por ele não volta. Cartão ocultado como mal feito volta quando o Claude manda uma versão diferente.
     notasDoLote(d, agora = Date.now()) {
-        const ids = new Set();
-        const notas = (d.notas || []).filter((n) => n && n.guid && n.frente).map((n, i) => {
+        const ids = new Set(), r = { notas: [], sairam: [], novas: 0, editadas: 0, corrigidas: 0, apagadasVoce: 0 };
+        (d.notas || []).filter((n) => n && n.guid && n.frente).forEach((n, i) => {
             const id = "g_" + String(n.guid).replace(/[^\w.-]/g, "_"), ex = Cartoes.notas.get(id);
             ids.add(id);
-            const omissao = n.modelo === "omissao" || (n.modelo !== "basico" && numerosOmissao(n.frente).length > 0);
-            return { ...(ex || {}), id, modelo: omissao ? "m_omissao" : "m_basico", campos: [String(n.frente), String(n.verso || "")],
-                baralho: String(n.baralho || d.titulo || "Lotes do Claude"), tags: Array.isArray(n.tags) ? n.tags.map(String) : [],
+            if (ex && ex.apagada && !ex.apagadaPeloLote) {
+                r.apagadasVoce++;
+                return;
+            }
+            const frente = String(n.frente), verso = String(n.verso || ""), h = hashTexto(frente, verso);
+            const modelo = n.modelo === "claude" ? "m_claude" : n.modelo === "omissao" || (n.modelo !== "basico" && numerosOmissao(frente).length > 0) ? "m_omissao" : "m_basico";
+            const anot = ex && ex.modelo === "m_claude" ? (ex.campos || [])[2] || "" : "";
+            const editada = !!(ex && !ex.apagada && ex.loteHash && hashConteudo(ex) !== ex.loteHash);
+            const nota = { ...(ex || {}), id, baralho: String(n.baralho || d.titulo || "Lotes do Claude"), tags: Array.isArray(n.tags) ? n.tags.map(String) : [],
                 criadaEm: ex ? ex.criadaEm : agora + i, origem: "lote:" + d.id, base: ex ? ex.base || {} : {}, apagada: false };
+            delete nota.apagadaPeloLote;
+            if (editada) {
+                // fica o texto do usuário; a versão nova do Claude (se mudou) fica à disposição no editor
+                if (h !== ex.loteHash)
+                    nota.loteNovo = { frente, verso, hash: h, em: agora };
+                else
+                    delete nota.loteNovo;
+                if (modelo === "m_claude" && ex.modelo !== "m_claude") {
+                    nota.modelo = "m_claude";
+                    nota.campos = [...(ex.campos || []).slice(0, 2), ""];
+                }
+                r.editadas++;
+            }
+            else {
+                nota.modelo = modelo;
+                nota.campos = modelo === "m_claude" ? [frente, verso, anot] : [frente, verso];
+                nota.loteHash = h;
+                delete nota.loteNovo;
+            }
+            const fb = ex && ex.feedback;
+            if (fb && fb.nota === "ruim" && fb.ocultar && !fb.corrigido && !editada && fb.hash && fb.hash !== h) {
+                nota.feedback = { ...fb, corrigido: agora };
+                nota.base = baseOculta(nota, Cartoes.modelos.get(nota.modelo) || MODELOS_APP[nota.modelo], false);
+                r.corrigidas++;
+            }
+            if (!ex || ex.apagada)
+                r.novas++;
+            r.notas.push(nota);
         });
-        const sairam = [...Cartoes.notas.values()].filter((n) => n.origem === "lote:" + d.id && !ids.has(n.id) && !n.apagada)
-            .map((n) => ({ ...n, apagada: true }));
-        return { notas, sairam, novas: notas.filter((n) => !Cartoes.notas.has(n.id)).length };
+        // nota que saiu do lote é apagada, a menos que o usuário tenha mexido nela (texto ou anotações)
+        r.sairam = [...Cartoes.notas.values()].filter((n) => n.origem === "lote:" + d.id && !ids.has(n.id) && !n.apagada
+            && !(n.loteHash && hashConteudo(n) !== n.loteHash) && !(n.modelo === "m_claude" && (n.campos || [])[2]))
+            .map((n) => ({ ...n, apagada: true, apagadaPeloLote: true }));
+        return r;
     },
     async importar(meta, texto, progresso = (_m) => { }) {
         progresso(`Baixando ${meta.titulo || meta.id}…`);
@@ -6923,7 +7061,7 @@ const Lotes = {
             const tipo = bin[0] === 0x89 ? "image/png" : bin[0] === 0xff ? "image/jpeg" : bin[8] === 0x57 && bin[9] === 0x45 ? "image/webp" : tipoPeloNome(nomes[i]);
             await Cartoes.guardarMidia(nomes[i], await comprimirImagem(new Blob([bin], { type: tipo })));
         }
-        const { notas, sairam, novas } = this.notasDoLote(d);
+        const { notas, sairam, novas, editadas, corrigidas, apagadasVoce } = this.notasDoLote(d);
         for (let i = 0; i < notas.length; i += 500) {
             progresso(`Gravando notas ${Math.min(i + 500, notas.length)} de ${notas.length}…`);
             await Cartoes.salvarNotas(notas.slice(i, i + 500), true, false);
@@ -6931,7 +7069,8 @@ const Lotes = {
         if (sairam.length)
             await Cartoes.salvarNotas(sairam, true, false);
         Cartoes._emit();
-        return { notas: notas.length, novas, atualizadas: notas.length - novas, removidas: sairam.length, imagens: nomes.length };
+        return { notas: notas.length, novas, atualizadas: notas.length - novas, removidas: sairam.length, imagens: nomes.length,
+            editadas, corrigidas, apagadasVoce };
     },
 };
 /* ============================================================
@@ -6943,7 +7082,9 @@ const CSS_CARTAO = `:host{display:block}
 img{max-width:100%;height:auto;border-radius:6px;cursor:zoom-in} .cloze{font-weight:700;color:${C.card}}
 hr#answer{border:none;border-top:1px solid ${C.line};margin:14px 0} a{color:${C.acento}}
 table{margin:auto;border-collapse:collapse} td,th{border:1px solid ${C.line};padding:4px 6px}
-details{margin-top:6px} summary{cursor:pointer;color:${C.ink2};font-size:.8em}`;
+details{margin-top:6px} summary{cursor:pointer;color:${C.ink2};font-size:.8em}
+.anotacoes{margin-top:16px;padding:8px 11px;border-left:3px solid ${C.acento};background:rgba(255,255,255,.04);border-radius:4px;text-align:left;font-size:.85em}
+.anotacoes-titulo{font-size:.75em;color:${C.ink2};margin-bottom:3px;letter-spacing:.02em}`;
 // O CSS padrão dos tipos de nota do Anki (".card { color: black; background-color: white }") passa a seguir o tema
 // escuro do app, em vez de um cartão branco sobre o fundo escuro; um CSS com outras cores fica como o baralho definiu.
 function cssPadraoAnki(css) {
@@ -7023,6 +7164,7 @@ const BOTOES_RESPOSTA = { 1: C.red, 2: C.amber, 3: C.ok, 4: C.card };
 function TelaEstudo({ filtro, titulo, fechar, editar }) {
     const v = useCartoes();
     const [atual, setAtual] = useState(null), [verso, setVerso] = useState(false), [zoom, setZoom] = useState(null), [ocupado, setOcupado] = useState(false);
+    const [ruim, setRuim] = useState(false), [avisoFb, setAvisoFb] = useState("");
     const inicio = useRef(Date.now()), ultimo = useRef(null), respondendo = useRef(false);
     // nota editada ou apagada durante a revisão: o cartão na tela acompanha
     useEffect(() => {
@@ -7046,6 +7188,7 @@ function TelaEstudo({ filtro, titulo, fechar, editar }) {
     useEffect(() => { if (!atual) {
         setAtual(escolher());
         setVerso(false);
+        setAvisoFb("");
         inicio.current = Date.now();
     } }, [v, atual, escolher, tique2]);
     const f = useMemo(() => Cartoes.fila(filtro, Date.now()), [v, filtro]);
@@ -7083,7 +7226,7 @@ function TelaEstudo({ filtro, titulo, fechar, editar }) {
             // digitando no editor (aberto por cima) ou num campo: as teclas não respondem o cartão
             if (e.target && (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.isContentEditable))
                 return;
-            if (document.querySelector('[aria-label="Editar nota"], [aria-label="Nova nota"]'))
+            if (document.querySelector('[aria-label="Editar nota"], [aria-label="Nova nota"], [aria-label="Cartão mal feito"]'))
                 return;
             if (e.key === "Escape") {
                 if (zoom)
@@ -7153,8 +7296,19 @@ function TelaEstudo({ filtro, titulo, fechar, editar }) {
                 : React.createElement("div", { style: { display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6 } }, NOTAS_RESPOSTA.map(([n, r]) => (React.createElement("button", { key: n, disabled: ocupado, onClick: () => responder(n), "aria-label": `${r}, volta em ${previa ? fmtIntervalo(previa[n]) : ""}`, style: { ...BOTAO2, borderColor: BOTOES_RESPOSTA[n], color: BOTOES_RESPOSTA[n], padding: "9px 2px", lineHeight: 1.25 } },
                     React.createElement("span", { style: { display: "block", fontSize: 11.5, color: C.ink2, fontWeight: 400 } }, previa ? fmtIntervalo(previa[n]) : ""),
                     r)))),
-            atual && verso && React.createElement("div", { style: { display: "flex", justifyContent: "flex-end", marginTop: 6 } },
-                React.createElement("button", { style: { border: "none", background: "none", color: C.ink3, fontSize: 11.5, cursor: "pointer", fontFamily: SANS }, onClick: async () => { await Cartoes.suspender(atual, true); setAtual(null); } }, "suspender este cart\u00E3o"))),
+            atual && verso && React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 6, marginTop: 7 } },
+                (() => {
+                    const fb = (Cartoes.notas.get(atual.nota.id) || atual.nota).feedback, bom = fb && fb.nota === "bom";
+                    const pilula = (ativo, cor) => ({ border: `1px solid ${ativo ? cor : C.line}`, background: ativo ? "rgba(255,255,255,0.06)" : "none", color: ativo ? cor : C.ink2,
+                        borderRadius: 999, padding: "4px 10px", fontSize: 12, cursor: "pointer", fontFamily: SANS });
+                    return React.createElement(React.Fragment, null,
+                        React.createElement("button", { "aria-pressed": !!bom, "aria-label": "Marcar como bem feito", style: pilula(bom, C.ok), onClick: async () => { await Cartoes.avaliar(atual.nota, bom ? null : { nota: "bom" }); setAvisoFb(bom ? "" : "Marcado como bem feito."); } }, "\uD83D\uDC4D bem feito"),
+                        React.createElement("button", { "aria-label": "Marcar como mal feito", style: pilula(fb && fb.nota === "ruim", C.red), onClick: () => setRuim(true) }, "\uD83D\uDC4E mal feito"));
+                })(),
+                React.createElement("span", { style: { flex: 1, fontSize: 11.5, color: C.ok, textAlign: "center" } }, avisoFb),
+                React.createElement("button", { style: { border: "none", background: "none", color: C.ink3, fontSize: 11.5, cursor: "pointer", fontFamily: SANS }, onClick: async () => { await Cartoes.suspender(atual, true); setAtual(null); } }, "suspender"))),
+        ruim && atual && React.createElement(AvaliacaoRuim, { nota: Cartoes.notas.get(atual.nota.id) || atual.nota, fechar: () => setRuim(false), salvo: (oculto) => { setRuim(false); setAvisoFb(oculto ? "" : "Avaliação salva."); if (oculto)
+                setAtual(null); } }),
         zoom && React.createElement("div", { role: "dialog", "aria-label": "Imagem ampliada", onClick: () => setZoom(null), style: { position: "fixed", inset: 0, zIndex: 70, background: "rgba(0,0,0,0.92)",
                 overflow: "auto", touchAction: "pinch-zoom", display: "flex", alignItems: "center", justifyContent: "center" } },
             React.createElement("img", { src: zoom, alt: "", style: { maxWidth: "none", width: "min(200vw, 2000px)", height: "auto" } }))));
@@ -7165,6 +7319,34 @@ function TelaEstudo({ filtro, titulo, fechar, editar }) {
 const ultimoBaralho = () => lsGet("estudos:ultimo-baralho") || "Meus cartões";
 const TIPOS_RAPIDOS = [["m_basico", "Básico"], ["m_invertido", "Frente e verso"], ["m_omissao", "Omissão"]];
 const ROTULOS_CAMPO = { Frente: "Frente", Verso: "Verso", Texto: "Texto (com as omissões)", Extra: "Extra (opcional)" };
+// cartão de lote editado no app: o reenvio manteve o texto do usuário e guardou a versão nova do Claude
+function AvisoVersaoNova({ nota: n, fechar }) {
+    const [ver, setVer] = useState(false);
+    const usar = async () => {
+        if (!window.confirm("Trocar frente e verso pela versão nova do Claude? O que você escreveu nesses campos se perde (Minhas anotações ficam)."))
+            return;
+        const x = Cartoes.notas.get(n.id) || n, campos = [...(x.campos || [])];
+        campos[0] = x.loteNovo.frente;
+        campos[1] = x.loteNovo.verso;
+        const novo = { ...x, campos, loteHash: x.loteNovo.hash };
+        delete novo.loteNovo;
+        await Cartoes.salvarNotas([novo]);
+        fechar();
+    };
+    return (React.createElement("div", { style: { ...CARTAO, borderColor: C.acentoBorda, marginBottom: 10, padding: "10px 12px" } },
+        React.createElement("div", { style: { fontSize: 13 } },
+            "O Claude mandou uma vers\u00E3o nova deste cart\u00E3o em ",
+            new Date(n.loteNovo.em).toLocaleDateString("pt-BR"),
+            ". Ficou o texto que voc\u00EA editou."),
+        React.createElement("div", { style: { display: "flex", gap: 8, marginTop: 8 } },
+            React.createElement("button", { style: { ...BOTAO2, padding: "6px 11px", fontSize: 12.5 }, onClick: () => setVer(!ver) }, ver ? "Esconder" : "Ver a versão nova"),
+            React.createElement("button", { style: { ...BOTAO, padding: "6px 11px", fontSize: 12.5 }, onClick: usar }, "Usar a vers\u00E3o nova")),
+        ver && React.createElement("div", { style: { marginTop: 10, fontSize: 13 } },
+            React.createElement("div", { style: { color: C.ink2, fontSize: 11.5 } }, "Frente"),
+            React.createElement(HtmlCartao, { html: n.loteNovo.frente, css: "" }),
+            React.createElement("div", { style: { color: C.ink2, fontSize: 11.5, marginTop: 6 } }, "Verso"),
+            React.createElement(HtmlCartao, { html: n.loteNovo.verso, css: "" }))));
+}
 function EditorNota({ nota: original, fechar, sugestoes = [] }) {
     const [modeloId, setModeloId] = useState(original ? original.modelo : lsGet("estudos:ultimo-modelo") || "m_basico");
     const modelo = Cartoes.modelos.get(modeloId) || MODELOS_APP.m_basico;
@@ -7388,6 +7570,15 @@ function EditorNota({ nota: original, fechar, sugestoes = [] }) {
                     criados.length,
                     " criados")),
             React.createElement("button", { disabled: salvando, style: BOTAO, onClick: salvar, title: "Ctrl+Enter" }, salvando ? "Salvando…" : "Salvar")),
+        original && original.loteNovo && React.createElement(AvisoVersaoNova, { nota: original, fechar: fechar }),
+        original && original.feedback && React.createElement("div", { style: { ...nota(0), marginBottom: 8 } },
+            "Sua avalia\u00E7\u00E3o: ",
+            original.feedback.nota === "ruim" ? "👎 mal feito" : "👍 bem feito",
+            original.feedback.motivos && original.feedback.motivos.length ? ` (${original.feedback.motivos.join(", ")})` : "",
+            original.feedback.nota === "ruim" && original.feedback.ocultar && !original.feedback.corrigido ? " · oculto" : "",
+            ".",
+            " ",
+            React.createElement("button", { style: { border: "none", background: "none", color: C.acento, fontSize: 12, cursor: "pointer", padding: 0, fontFamily: SANS }, onClick: async () => { await Cartoes.avaliar(original, null, original.feedback.nota === "ruim" && original.feedback.ocultar ? false : undefined); fechar(); } }, "desfazer avalia\u00E7\u00E3o")),
         original ? React.createElement("div", { style: { fontSize: 12, color: C.ink2 } },
             "Tipo: ",
             modelo.nome)
@@ -7637,6 +7828,255 @@ function ImportarTexto({ concluido }) {
             cartoes.length || "",
             " notas")));
 }
+/* ---------- avaliações dos cartões (👍 bem feito / 👎 mal feito) ----------
+   Opcionais, cartão a cartão, sempre à mão na revisão. Ficam na nota (sincronizam entre os aparelhos) e saem num
+   relatório para colar na conversa de flashcards, que as analisa e leva em conta nos cartões novos. */
+const MOTIVOS_RUIM = ["Errado ou impreciso", "Confuso ou ambíguo", "Resposta longa demais", "Pergunta vaga",
+    "Muito fácil ou óbvio", "Repetido", "Fora do que cai na prova", "Imagem ruim ou faltando", "Formatação ruim"];
+const textoCurto = (h, max = 300) => {
+    const t = semHtml(String(h || "").replace(/<img[^>]*src=["']?([^"'>\s]+)[^>]*>/gi, " [imagem: $1] ")).replace(/\s+/g, " ").trim();
+    return t.length > max ? t.slice(0, max - 1) + "…" : t;
+};
+function avaliacoes(todas = false) {
+    return [...Cartoes.notas.values()].filter((n) => n.feedback && (todas || !n.feedback.enviadoEm) && (!n.apagada || n.feedback.nota === "ruim"))
+        .sort((a, b) => (a.feedback.nota === b.feedback.nota ? a.feedback.em - b.feedback.em : a.feedback.nota === "ruim" ? -1 : 1));
+}
+function relatorioAvaliacoes(lista, hoje = new Date()) {
+    const ruins = lista.filter((n) => n.feedback.nota === "ruim").length;
+    const cab = [`AVALIAÇÕES DOS FLASHCARDS — app Planejamento de Estudos, ${hoje.toLocaleDateString("pt-BR")}`,
+        "Para a conversa de flashcards: registrar em claude/avaliacoes-dos-cartoes.md e seguir o protocolo de lá",
+        "(corrigir ou retirar os mal feitos e reenviar o lote; usar os bem feitos como modelo nos cartões novos).",
+        `${lista.length} avaliações: ${ruins} mal feitos, ${lista.length - ruins} bem feitos.`, ""];
+    const itens = lista.map((n) => {
+        const f = n.feedback, lote = (n.origem || "").startsWith("lote:") ? n.origem.slice(5) : null;
+        const id = lote ? `lote ${lote} · guid ${n.id.replace(/^g_/, "")}` : `cartão próprio (fora dos lotes) · nota ${n.id}`;
+        const l = [`${f.nota === "ruim" ? "👎 MAL FEITO" : "👍 BEM FEITO"} · ${id}${f.nota === "ruim" ? ` · ${f.ocultar ? "oculto no app" : "continua no estudo"}` : ""}${f.corrigido ? " · já reenviado corrigido" : ""}`,
+            `Baralho: ${n.baralho || "—"}`];
+        if (f.motivos && f.motivos.length)
+            l.push(`Motivos: ${f.motivos.join("; ")}`);
+        if (f.comentario)
+            l.push(`Comentário: ${f.comentario}`);
+        l.push(`Frente: ${textoCurto((n.campos || [])[0])}`, `Verso: ${textoCurto((n.campos || [])[1])}`);
+        return l.join("\n");
+    });
+    return cab.join("\n") + itens.join("\n\n") + "\n";
+}
+// Relatório completo das avaliações para o Claude: o app grava em avaliacoes_claude/{uid} no Firestore, cifrado com a
+// chave dos lotes (o documento é de leitura pública, mas só abre com a chave). Uma automação do GitHub copia esse
+// documento para o ramo "avaliacoes" do repositório do app, que a conversa de flashcards lê antes de criar ou revisar
+// cartões. Basta estar logado e com a chave dos lotes: vale em qualquer aparelho, sem token.
+const AVALIACOES_LIMITE = 900000; // o Firestore aceita até 1 MiB por documento
+const AvaliacoesNuvem = {
+    estado: { quando: Number(lsGet("estudos:avaliacoes-quando") || 0), erro: "", enviando: false }, _ouvintes: new Set(),
+    on(f) { this._ouvintes.add(f); return () => this._ouvintes.delete(f); },
+    _set(o) { this.estado = { ...this.estado, ...o }; this._ouvintes.forEach((f) => f(this.estado)); },
+    assinatura(lista) {
+        return fnv(JSON.stringify(lista.map((n) => {
+            const f = n.feedback;
+            return [n.id, f.nota, f.motivos || [], f.comentario || "", !!f.ocultar, !!f.corrigido, hashConteudo(n), !!n.apagada];
+        }))).toString(36);
+    },
+    // com textos = false vai só a identificação (lote e GUID), se o relatório completo não couber no documento
+    corpo(lista, textos = true) {
+        return { formato: "avaliacoes-estudos", versao: 1, atualizadoEm: new Date().toISOString(), total: lista.length,
+            avaliacoes: lista.map((n) => {
+                const f = n.feedback, lote = (n.origem || "").startsWith("lote:") ? n.origem.slice(5) : null;
+                const editado = !!(n.loteHash && hashConteudo(n) !== n.loteHash), tam = !lote || editado ? 1500 : 600;
+                return { lote, guid: lote ? n.id.replace(/^g_/, "") : null, nota: n.id, baralho: n.baralho || "", avaliacao: f.nota === "ruim" ? "mal feito" : "bem feito",
+                    motivos: f.motivos || [], comentario: f.comentario || "", ocultar: !!f.ocultar, corrigido: !!f.corrigido, apagada: !!n.apagada, editado,
+                    em: new Date(f.em || 0).toISOString(), ...(textos ? { frente: textoCurto((n.campos || [])[0], tam), verso: textoCurto((n.campos || [])[1], tam) } : {}) };
+            }) };
+    },
+    async enviar(chave) {
+        if (!CartoesSync.pronto())
+            throw new Error("entre na sua conta (Ajustes › Sincronização)");
+        if (!chave)
+            throw new Error("falta a chave dos lotes");
+        const lista = avaliacoes(true);
+        let bin = await Lotes.cifrar(this.corpo(lista), chave);
+        if (bin.length > AVALIACOES_LIMITE)
+            bin = await Lotes.cifrar(this.corpo(lista, false), chave);
+        if (bin.length > AVALIACOES_LIMITE)
+            throw new Error("relatório grande demais para a nuvem; use Copiar");
+        const F = Sync._fb;
+        const gravar = F.setDoc(F.doc(Sync._db, "avaliacoes_claude", Sync.user.uid), { dados: F.Bytes.fromUint8Array(bin), total: lista.length, atualizadoEm: F.serverTimestamp() });
+        // sem internet a gravação fica na fila do Firestore e vai sozinha depois; aqui só não espera por ela
+        let relogio;
+        try {
+            await Promise.race([gravar, new Promise((_, rej) => { relogio = setTimeout(() => rej(new Error("sem conexão; vai quando a internet voltar")), 20000); })]);
+        }
+        catch (e) {
+            if (e && e.code === "permission-denied")
+                throw new Error("o Firestore recusou: cole as regras novas do LEIA-ME no console do Firebase");
+            throw e;
+        }
+        finally {
+            clearTimeout(relogio);
+        }
+        return lista;
+    },
+    async sincronizar(chave) {
+        if (this.estado.enviando)
+            return false;
+        this._set({ enviando: true, erro: "" });
+        try {
+            const lista = await this.enviar(chave), agora = Date.now();
+            lsSet("estudos:avaliacoes-assinatura", this.assinatura(lista));
+            lsSet("estudos:avaliacoes-quando", String(agora));
+            const marcar = lista.filter((n) => !n.feedback.enviadoEm).map((n) => ({ ...n, feedback: { ...n.feedback, enviadoEm: agora } }));
+            if (marcar.length)
+                await Cartoes.salvarNotas(marcar);
+            this._set({ enviando: false, quando: agora });
+            return true;
+        }
+        catch (e) {
+            this._set({ enviando: false, erro: e.message || String(e) });
+            return false;
+        }
+    },
+};
+// sempre montado no app: avaliação nova ou desfeita → relatório regravado na nuvem (agrupa por 15 s)
+function AvaliacoesAuto({ cfg }) {
+    const v = useCartoes(), { user } = useSync(), chave = cfgCartoes(cfg).chaveLotes, [tique, setTique] = useState(0);
+    // sem rede ou com erro, tenta de novo quando a conexão volta ou o app reabre
+    useEffect(() => {
+        const f = () => { if (document.visibilityState !== "hidden")
+            setTique((x) => x + 1); };
+        window.addEventListener("online", f);
+        document.addEventListener("visibilitychange", f);
+        return () => { window.removeEventListener("online", f); document.removeEventListener("visibilitychange", f); };
+    }, []);
+    const uid = user && user.uid;
+    useEffect(() => {
+        if (!Cartoes.pronto || !uid || !chave || !navigator.onLine)
+            return;
+        const lista = avaliacoes(true);
+        if (AvaliacoesNuvem.assinatura(lista) === (lsGet("estudos:avaliacoes-assinatura") || AvaliacoesNuvem.assinatura([])))
+            return;
+        const id = setTimeout(() => AvaliacoesNuvem.sincronizar(chave), 15000);
+        return () => clearTimeout(id);
+    }, [v, chave, uid, tique]);
+    return null;
+}
+// 👎: motivos (opcionais), comentário e ocultar o cartão
+function AvaliacaoRuim({ nota: alvo, fechar, salvo }) {
+    const f0 = alvo.feedback && alvo.feedback.nota === "ruim" ? alvo.feedback : null;
+    const [motivos, setMotivos] = useState(f0 ? f0.motivos || [] : []), [comentario, setComentario] = useState(f0 ? f0.comentario || "" : "");
+    const [ocultar, setOcultar] = useState(f0 ? !!f0.ocultar : true), [ocupado, setOcupado] = useState(false);
+    const alternar = (m) => setMotivos((l) => (l.includes(m) ? l.filter((x) => x !== m) : [...l, m]));
+    const salvar = async () => {
+        setOcupado(true);
+        await Cartoes.avaliar(alvo, { nota: "ruim", motivos, comentario: comentario.trim(), ocultar }, ocultar);
+        salvo(ocultar);
+    };
+    return (React.createElement("div", { role: "dialog", "aria-modal": "true", "aria-label": "Cart\u00E3o mal feito", style: { position: "fixed", inset: 0, zIndex: 75, background: C.veu, display: "flex", alignItems: "flex-end" }, onClick: (e) => { if (e.target === e.currentTarget)
+            fechar(); } },
+        React.createElement("div", { style: { background: C.surface, width: "100%", maxHeight: "85vh", overflowY: "auto", borderRadius: "14px 14px 0 0", padding: "14px 14px 20px", borderTop: `1px solid ${C.line}` } },
+            React.createElement("div", { style: { fontFamily: SERIF, fontSize: 18 } }, "O que est\u00E1 ruim neste cart\u00E3o?"),
+            React.createElement("div", { style: nota(4) }, "Tudo opcional. Vai para a conversa de flashcards, que corrige o cart\u00E3o e evita o mesmo erro nos pr\u00F3ximos."),
+            React.createElement("div", { style: { display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 } }, MOTIVOS_RUIM.map((m) => React.createElement("button", { key: m, "aria-pressed": motivos.includes(m), onClick: () => alternar(m), style: { ...BOTAO2, padding: "6px 10px", fontSize: 12.5, borderColor: motivos.includes(m) ? C.red : C.line, color: motivos.includes(m) ? C.red : C.ink2,
+                    background: motivos.includes(m) ? "rgba(232,160,151,0.10)" : "transparent" } }, m))),
+            React.createElement("textarea", { "aria-label": "Coment\u00E1rio", value: comentario, onChange: (e) => setComentario(e.target.value), rows: 3, placeholder: "Coment\u00E1rio (opcional): o que est\u00E1 errado, o que faltou, como deveria ser\u2026", style: { ...CAMPO, width: "100%", marginTop: 10, resize: "vertical", fontFamily: SANS } }),
+            React.createElement("label", { style: { display: "flex", alignItems: "center", gap: 8, marginTop: 10, fontSize: 13.5 } },
+                React.createElement("input", { type: "checkbox", checked: ocultar, onChange: (e) => setOcultar(e.target.checked) }),
+                " N\u00E3o mostrar mais este cart\u00E3o"),
+            React.createElement("div", { style: nota(2) }, "Ele volta sozinho se o Claude mandar uma vers\u00E3o corrigida. D\u00E1 para desfazer em Cart\u00F5es \u203A Avalia\u00E7\u00F5es."),
+            React.createElement("div", { style: { display: "flex", gap: 8, marginTop: 14 } },
+                React.createElement("button", { style: { ...BOTAO2, flex: 1 }, onClick: fechar }, "Cancelar"),
+                React.createElement("button", { disabled: ocupado, style: { ...BOTAO, flex: 2 }, onClick: salvar }, "Salvar avalia\u00E7\u00E3o")))));
+}
+// avaliações ainda não mandadas ao Claude: copiar (para colar na conversa) ou compartilhar; lista com desfazer
+function AvaliacoesClaude({ cfg }) {
+    useCartoes();
+    const { user } = useSync(), chave = cfgCartoes(cfg).chaveLotes;
+    const [msg, setMsg] = useState(""), [ver, setVer] = useState(false), [relatorio, setRelatorio] = useState(false);
+    const [auto, setAuto] = useState(AvaliacoesNuvem.estado);
+    useEffect(() => AvaliacoesNuvem.on(setAuto), []);
+    const ligado = !!(user && chave);
+    const novas = avaliacoes(false), todas = avaliacoes(true);
+    if (!todas.length)
+        return null;
+    const ruins = novas.filter((n) => n.feedback.nota === "ruim").length;
+    const marcarEnviadas = async (lista) => {
+        const agora = Date.now();
+        await Cartoes.salvarNotas(lista.filter((n) => !n.feedback.enviadoEm).map((n) => ({ ...n, feedback: { ...n.feedback, enviadoEm: agora } })));
+    };
+    const copiar = async (lista) => {
+        const t = relatorioAvaliacoes(lista);
+        try {
+            await navigator.clipboard.writeText(t);
+        }
+        catch {
+            baixar("avaliacoes-flashcards.txt", t);
+            setMsg("Não deu para copiar: o relatório foi baixado como arquivo. Anexe-o na conversa de flashcards.");
+            await marcarEnviadas(lista);
+            return;
+        }
+        await marcarEnviadas(lista);
+        setMsg(`${lista.length} avaliações copiadas. Cole na conversa de flashcards do projeto.`);
+    };
+    const compartilhar = async (lista) => {
+        const t = relatorioAvaliacoes(lista);
+        try {
+            const arq = new File([t], "avaliacoes-flashcards.txt", { type: "text/plain" });
+            if (navigator.canShare && navigator.canShare({ files: [arq] }))
+                await navigator.share({ files: [arq], title: "Avaliações dos flashcards" });
+            else
+                baixar("avaliacoes-flashcards.txt", t);
+            await marcarEnviadas(lista);
+            setMsg("Relatório pronto. Anexe-o na conversa de flashcards do projeto.");
+        }
+        catch (e) {
+            if (e && e.name !== "AbortError")
+                setMsg("Não foi possível compartilhar: " + (e.message || e));
+        }
+    };
+    const desfazer = async (n) => { await Cartoes.avaliar(n, null, n.feedback.nota === "ruim" && n.feedback.ocultar ? false : undefined); };
+    return (React.createElement("div", { style: { ...CARTAO, marginBottom: 10 } },
+        React.createElement("div", { style: { display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8 } },
+            React.createElement("span", { style: { fontFamily: SERIF, fontSize: 16 } }, "Avalia\u00E7\u00F5es para o Claude"),
+            React.createElement("button", { style: { border: "none", background: "none", color: C.acento, fontSize: 12.5, cursor: "pointer", fontFamily: SANS }, onClick: () => setVer(!ver) }, ver ? "fechar" : `ver todas (${todas.length})`)),
+        ligado && React.createElement("div", { style: { ...nota(4), color: auto.erro ? C.red : C.ink2 } }, auto.erro ? React.createElement(React.Fragment, null,
+            "Envio ao Claude falhou: ",
+            auto.erro,
+            ".",
+            " ",
+            React.createElement("button", { style: { border: "none", background: "none", color: C.acento, fontSize: 12.5, cursor: "pointer", padding: 0, fontFamily: SANS }, onClick: () => AvaliacoesNuvem.sincronizar(chave) }, "tentar de novo"))
+            : auto.enviando ? "Enviando o relatório ao Claude…"
+                : auto.quando ? `O Claude recebe sozinho · relatório atualizado em ${new Date(auto.quando).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}`
+                    : "O Claude recebe sozinho · o relatório vai em alguns segundos"),
+        !ligado && novas.length ? React.createElement(React.Fragment, null,
+            React.createElement("div", { style: nota(4) },
+                novas.length,
+                " ainda n\u00E3o enviadas: ",
+                ruins,
+                " \uD83D\uDC4E e ",
+                novas.length - ruins,
+                " \uD83D\uDC4D.",
+                !user ? " Entrando na sua conta, o Claude passa a receber sozinho." : " Com a chave dos lotes, o Claude passa a receber sozinho."),
+            React.createElement("div", { style: { display: "flex", gap: 8, marginTop: 10 } },
+                React.createElement("button", { style: { ...BOTAO, flex: 1 }, onClick: () => copiar(novas) }, "Copiar para o Claude"),
+                React.createElement("button", { style: { ...BOTAO2, flex: 1 }, onClick: () => compartilhar(novas) }, "Compartilhar arquivo"))) : !ligado ? React.createElement("div", { style: nota(4) },
+            "Todas as avalia\u00E7\u00F5es j\u00E1 foram enviadas.",
+            " ",
+            React.createElement("button", { style: { border: "none", background: "none", color: C.acento, fontSize: 12.5, cursor: "pointer", padding: 0, fontFamily: SANS }, onClick: () => copiar(todas) }, "Copiar todas de novo")) : null,
+        React.createElement("div", { style: { display: "flex", gap: 14, marginTop: 8 } },
+            React.createElement("button", { style: { border: "none", background: "none", color: C.acento, fontSize: 12.5, cursor: "pointer", padding: 0, fontFamily: SANS }, onClick: () => setRelatorio(!relatorio) }, relatorio ? "esconder o relatório" : "ver o relatório completo"),
+            ligado && React.createElement("button", { style: { border: "none", background: "none", color: C.acento, fontSize: 12.5, cursor: "pointer", padding: 0, fontFamily: SANS }, onClick: () => copiar(todas) }, "copiar")),
+        relatorio && React.createElement("pre", { "aria-label": "Relat\u00F3rio de avalia\u00E7\u00F5es", style: { whiteSpace: "pre-wrap", fontSize: 11.5, lineHeight: 1.45, color: C.ink2, background: C.noite,
+                border: `1px solid ${C.line}`, borderRadius: 8, padding: 10, marginTop: 8, maxHeight: 320, overflowY: "auto", fontFamily: SANS } }, relatorioAvaliacoes(todas)),
+        msg && React.createElement("div", { style: { ...nota(8), color: C.acento } }, msg),
+        ver && React.createElement("div", { style: { marginTop: 10 } }, todas.map((n) => (React.createElement("div", { key: n.id, style: { display: "flex", gap: 8, alignItems: "flex-start", padding: "7px 0", borderTop: `1px solid ${C.line}` } },
+            React.createElement("span", { "aria-hidden": "true" }, n.feedback.nota === "ruim" ? "👎" : "👍"),
+            React.createElement("div", { style: { flex: 1, minWidth: 0, fontSize: 12.5 } },
+                React.createElement("div", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, textoCurto((n.campos || [])[0], 120)),
+                React.createElement("div", { style: { color: C.ink3, fontSize: 11.5 } },
+                    n.baralho,
+                    n.feedback.nota === "ruim" && n.feedback.ocultar && !n.feedback.corrigido ? " · oculto" : "",
+                    n.feedback.corrigido ? " · voltou corrigido" : "",
+                    n.feedback.enviadoEm ? " · enviada" : "")),
+            React.createElement("button", { style: { border: "none", background: "none", color: C.ink2, fontSize: 12, cursor: "pointer", fontFamily: SANS }, onClick: () => desfazer(n), "aria-label": "Desfazer avalia\u00E7\u00E3o" }, "desfazer")))))));
+}
 // lotes do Claude pendentes (nada aparece sem a chave ou sem lote novo)
 function LotesClaude({ cfg, setCfg, concluido }) {
     const cc = cfgCartoes(cfg), chave = cc.chaveLotes || "";
@@ -7660,14 +8100,17 @@ function LotesClaude({ cfg, setCfg, concluido }) {
     const importar = async (alvo) => {
         setOcupado(true);
         setErro("");
-        let tot = { notas: 0, novas: 0, atualizadas: 0, removidas: 0, imagens: 0 };
+        let tot = { notas: 0, novas: 0, atualizadas: 0, removidas: 0, imagens: 0, editadas: 0, corrigidas: 0, apagadasVoce: 0 };
         try {
             for (const l of alvo) {
                 const r = await Lotes.importar(l, chave, setMsg);
                 Object.keys(tot).forEach((k) => { tot[k] += r[k]; });
                 setCfg((c) => { const x = cfgCartoes(c); return { ...c, cartoes: { ...x, lotes: { ...(x.lotes || {}), [l.id]: l.hash } } }; });
             }
-            setMsg(`Importado: ${tot.notas} notas (${tot.novas} novas, ${tot.atualizadas} atualizadas${tot.removidas ? `, ${tot.removidas} retiradas` : ""}), ${tot.imagens} imagens.`);
+            setMsg(`Importado: ${tot.notas} notas (${tot.novas} novas, ${tot.atualizadas} atualizadas${tot.removidas ? `, ${tot.removidas} retiradas` : ""}), ${tot.imagens} imagens.`
+                + (tot.editadas ? ` ${tot.editadas} editados por você mantidos (a versão nova do Claude fica no editor).` : "")
+                + (tot.corrigidas ? ` ${tot.corrigidas} que você marcou como mal feitos voltaram corrigidos.` : "")
+                + (tot.apagadasVoce ? ` ${tot.apagadasVoce} apagados por você continuam fora.` : ""));
             concluido && concluido();
         }
         catch (e) {
@@ -7743,6 +8186,7 @@ function PainelCartoes({ cfg, setCfg, estudar, editar }) {
     const botaoSecao = (k, l) => React.createElement("button", { key: k, onClick: () => setSecao(secao === k ? "" : k), style: { ...BOTAO2, padding: "7px 11px", fontSize: 12.5, ...(secao === k ? { background: C.acento, color: C.noite } : {}) } }, l);
     return (React.createElement("div", { style: { paddingTop: 14 } },
         React.createElement(LotesClaude, { cfg: cfg, setCfg: setCfg, concluido: ativar }),
+        React.createElement(AvaliacoesClaude, { cfg: cfg }),
         React.createElement("div", { style: CARTAO },
             React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "baseline" } },
                 React.createElement("span", { style: { fontFamily: SERIF, fontSize: 18 } }, "Flashcards de hoje"),
@@ -7835,4 +8279,5 @@ function LinhaFlashHoje({ dia, estudar }) {
                 " reservados no dia para os cart\u00F5es fora das revis\u00F5es do plano")),
         n > 0 && React.createElement("button", { style: { ...BOTAO, padding: "7px 12px", fontSize: 12.5 }, onClick: estudar }, "Estudar")));
 }
-ReactDOM.createRoot(document.getElementById("raiz")).render(React.createElement(App, null));
+ReactDOM.createRoot(document.getElementById("raiz")).render(React.createElement(Protecao, null,
+    React.createElement(App, null)));

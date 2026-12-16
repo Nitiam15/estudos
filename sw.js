@@ -1,6 +1,6 @@
 /* Service worker — deixa o app abrir sem internet e controla as atualizações.
    Para publicar uma nova versão: altere VERSAO aqui e em version.json (e APP_VERSION no app). */
-const VERSAO = "2.3.0";
+const VERSAO = "2.4.0";
 const CACHE = "estudos-" + VERSAO;
 const FB = "https://www.gstatic.com/firebasejs/10.14.1/";
 // sem estes o app não abre: a versão nova só é instalada se todos vierem
@@ -63,7 +63,7 @@ self.addEventListener("fetch", (ev) => {
 
   // configuração do Firebase: rede primeiro, cache se offline
   if (url.origin === location.origin && url.pathname.endsWith("/firebase-config.js")) {
-    ev.respondWith(fetch(req).then((r) => { const cp = r.clone(); caches.open(CACHE).then((c) => c.put(req, cp)); return r; })
+    ev.respondWith(fetch(req).then((r) => { if (r.ok) { const cp = r.clone(); caches.open(CACHE).then((c) => c.put(req, cp)); } return r; })
       .catch(() => caches.match(req)));
     return;
   }

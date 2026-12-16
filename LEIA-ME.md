@@ -227,6 +227,20 @@ A aba **Cartões** guarda e agenda os flashcards no próprio app, sem depender d
   lotes novos aparecem no alto da aba Cartões, com **Importar**. Cada nota é identificada pelo GUID do lote:
   reimportar um lote corrigido atualiza o texto sem perder agendamento nem respostas, e a nota que saiu do lote é
   apagada. Um lote importado num aparelho não aparece de novo nos outros.
+  Desde a 2.4, os cartões dos lotes têm o campo **Minhas anotações**, que um reenvio nunca troca. Frente e verso
+  editados no app ficam como você deixou (o editor mostra a versão nova do Claude e oferece **Usar a versão nova**);
+  cartão apagado por você não volta; e cartão que saiu do lote só é apagado se você não mexeu nele.
+- **Avaliar cartões**: na revisão, depois de mostrar a resposta, **👍 bem feito** e **👎 mal feito** ficam sempre à
+  mão (são opcionais). No 👎 dá para marcar motivos, escrever um comentário e não mostrar mais o cartão (ele volta
+  sozinho se o Claude mandar uma versão corrigida). Em Cartões › **Avaliações para o Claude** fica o relatório
+  completo ("ver o relatório completo"); "ver todas" permite desfazer.
+- **Envio automático ao Claude**: logado e com a chave dos lotes, o app grava o relatório completo em
+  `avaliacoes_claude/{uid}` no Firestore, cifrado com a chave dos lotes (agrupa 15 s; sem internet, vai quando a
+  conexão volta). A automação `.github/workflows/avaliacoes.yml` copia esse documento a cada hora para o ramo
+  `avaliacoes` deste repositório (o site publica só o `main`), e na hora quando a conversa de flashcards faz um push
+  no ramo `avaliacoes-pedido`; a conversa lê o ramo com `ler_avaliacoes.py` antes de criar ou revisar cartões. Exige
+  as regras de `firestore.rules` a partir da 2.4.0 (o documento é de leitura pública, mas só abre com a chave; só o
+  dono grava). Sem login, "Copiar para o Claude" gera o relatório para colar na conversa.
 - **Plano**: com “Usar os flashcards do app” ligado, as revisões da semana são conferidas pelos cartões daqui (mesma
   associação aula → baralho de Dados → Anki), a leitura do Anki fica desligada e o cartão **Hoje** mostra os
   flashcards do dia e reserva tempo para os que não estão nas revisões do plano.
@@ -334,5 +348,6 @@ nome (a partir da 1.8 os ícones são `icone-*-v2.png`) e, mesmo assim, no tempo
 | `version.json` | versão publicada (usada para detectar atualizações) |
 | `firebase-config.js` | configuração do seu projeto Firebase |
 | `firestore.rules` | regras de segurança (colar no console, não precisa estar no GitHub) |
+| `.github/workflows/avaliacoes.yml`, `.github/copiar_avaliacoes.py` | cópia horária do relatório de avaliações para o ramo `avaliacoes` |
 | `manifest.webmanifest`, `icons/` | nome e ícones do app instalado |
 | `fonte/` | código-fonte (`app.jsx` do planejamento, `cartoes.jsx` dos flashcards, `fsrs.js` com o ts-fsrs 5.4.2, licença MIT) e script de compilação |
