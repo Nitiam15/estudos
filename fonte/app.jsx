@@ -1,5 +1,5 @@
 const { useState, useEffect, useMemo, useCallback, useRef } = React;
-const APP_VERSION = "2.4.0";
+const APP_VERSION = "2.5.0";
 
 /* ============================================================
    PLANEJAMENTO DE ESTUDOS — provas de residência (Unifesp e USP-SP)
@@ -2072,7 +2072,8 @@ function App() {
 
   if (!pronto) return <div style={{ padding: 24, fontFamily: SANS, color: C.ink2 }}>Carregando…</div>;
 
-  const abas = [["semana", "Semana"], ["plano", "Plano"], ["cartoes", "Cartões"], ["bonus", "Bônus"], ["mapa", "Mapa"], ["dados", "Dados"]];
+  // ordem pelo uso: o dia a dia (Semana, Cartões), o planejamento (Plano), o acompanhamento (Mapa, Bônus) e os ajustes
+  const abas = [["semana", "Semana"], ["cartoes", "Cartões"], ["plano", "Plano"], ["mapa", "Mapa"], ["bonus", "Bônus"], ["dados", "Dados"]];
 
   return (
     <div style={{ fontFamily: SANS, background: C.base, color: C.ink, minHeight: "100vh" }}>
@@ -2090,8 +2091,10 @@ function App() {
         : !viradaDepois && passoVirada && (
           <PainelVirada k={pendentesDaVirada.k} itens={pendentesDaVirada.itens} fechar={fecharVirada}
             depois={() => setViradaDepois(true)} />)}
-      <Cabecalho plano={plano} cfg={cfg} blocos={blocos} hoje={hoje} registro={registro} segAtual={segAtual} sync={sync} curso={curso} />
-      <div style={{ padding: "0 14px 132px" }}>
+      {aba === "semana"
+        ? <Cabecalho plano={plano} cfg={cfg} blocos={blocos} hoje={hoje} registro={registro} segAtual={segAtual} sync={sync} curso={curso} />
+        : <CabecalhoCompacto titulo={(abas.find(([k]) => k === aba) || [])[1]} cfg={cfg} registro={registro} segAtual={segAtual} sync={sync} curso={curso} />}
+      <div style={{ padding: "0 14px calc(150px + env(safe-area-inset-bottom))" }}>
         {aba === "semana" && <Semana plano={plano} cfg={cfg} registro={registro} segAtual={segAtual} concluir={concluir}
           desfazer={desfazer} anki={ankiEfetivo} trocarBonus={trocarBonus} manterBonus={marcarPerguntado} bonusAdiado={bonusAdiado}
           abrirManter={regAtual ? () => setManterAberto(true) : null} dias={dias} hoje={hoje}
@@ -2114,15 +2117,17 @@ function App() {
       {editando !== undefined && <EditorNota key={editando ? editando.id : "nova"} nota={editando} fechar={() => setEditando(undefined)}
         sugestoes={sugestoesCartao} />}
       {/* atalho para criar flashcards de qualquer aba */}
-      {!estudo && editando === undefined && aba !== "dados" && <button aria-label="Novo flashcard" onClick={() => setEditando(null)}
-        style={{ position: "fixed", right: 16, bottom: 68, zIndex: 25, width: 54, height: 54, borderRadius: 27, border: "none", cursor: "pointer",
+      {!estudo && editando === undefined && aba !== "dados" && aba !== "mapa" && <button aria-label="Novo flashcard" onClick={() => setEditando(null)}
+        style={{ position: "fixed", right: 16, bottom: "calc(76px + env(safe-area-inset-bottom))", zIndex: 25, width: 52, height: 52, borderRadius: 26, border: "none", cursor: "pointer",
           background: C.acento, color: C.noite, fontSize: 30, lineHeight: 1, fontFamily: SANS, boxShadow: "0 4px 14px rgba(0,0,0,0.32)" }}>+</button>}
-      <nav style={{ position: "fixed", bottom: 0, left: 0, right: 0, display: "flex", background: C.surface, borderTop: `1px solid ${C.line}`, zIndex: 20 }}>
+      <nav style={{ position: "fixed", bottom: 0, left: 0, right: 0, display: "flex", background: C.surface, borderTop: `1px solid ${C.line}`, zIndex: 20,
+        paddingBottom: "env(safe-area-inset-bottom)" }}>
         {abas.map(([k, l]) => (
-          <button key={k} onClick={() => setAba(k)} style={{
-            flex: 1, padding: "12px 2px 16px", border: "none", background: "none", fontFamily: SANS, fontSize: 11.5,
-            cursor: "pointer", color: aba === k ? C.acento : C.ink2, fontWeight: aba === k ? 650 : 450,
-            borderTop: aba === k ? `2px solid ${C.acento}` : "2px solid transparent", marginTop: -1 }}>{l}</button>
+          <button key={k} onClick={() => { setAba(k); window.scrollTo(0, 0); }} aria-current={aba === k ? "page" : undefined} style={{
+            flex: 1, minHeight: 58, padding: "7px 2px 8px", border: "none", background: "none", fontFamily: SANS, fontSize: 11,
+            cursor: "pointer", color: aba === k ? C.acento : C.ink2, fontWeight: aba === k ? 650 : 450, display: "flex", flexDirection: "column",
+            alignItems: "center", justifyContent: "center", gap: 3,
+            borderTop: aba === k ? `2px solid ${C.acento}` : "2px solid transparent", marginTop: -1 }}><IconeAba k={k} />{l}</button>
         ))}
       </nav>
     </div>
@@ -2130,6 +2135,45 @@ function App() {
 }
 
 /* ---------- CABEÇALHO ---------- */
+// ícones da barra inferior (traço, na cor do texto da aba)
+const ICONES_ABA = {
+  semana: "M4 6.5h2.2M4 12h2.2M4 17.5h2.2M9.5 6.5H20M9.5 12H20M9.5 17.5H20",
+  cartoes: "M7.5 4.5h11a1.5 1.5 0 0 1 1.5 1.5v9.5M4 8.5a1.5 1.5 0 0 1 1.5-1.5h10A1.5 1.5 0 0 1 17 8.5v10a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 4 18.5z",
+  plano: "M4.5 6.5h15v13h-15zM4.5 10.5h15M8.5 4v4M15.5 4v4",
+  mapa: "M4 19.5V13M9.3 19.5V9M14.7 19.5V11.5M20 19.5V5",
+  bonus: "M12 4.5l2.3 4.7 5.2.7-3.8 3.6.9 5.1L12 16.2l-4.6 2.4.9-5.1-3.8-3.6 5.2-.7z",
+  dados: "M5 7h8M17 7h2M5 12h2M11 12h8M5 17h10M19 17h0M15 5v4M9 10v4M17 15v4",
+};
+const IconeAba = ({ k }) => (
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d={ICONES_ABA[k]} /></svg>);
+// fora da Semana: uma linha só, fixa no alto (semana, sincronização e pontos), para o conteúdo começar logo
+function CabecalhoCompacto({ titulo, cfg, registro, segAtual, sync, curso }) {
+  const naoComecou = !!cfg.semanaBaseSeg && cfg.semanaBaseSeg > segAtual;
+  const s = registro[segAtual] || { planejados: [], feitos: [] };
+  const total = s.planejados.reduce((a, p) => a + (p.peso || 0), 0);
+  const feitos = s.planejados.filter((p) => s.feitos.includes(p.id)).reduce((a, p) => a + (p.peso || 0), 0);
+  const [t, cor] = (sync && ROTULO_SYNC[sync.status]) || ROTULO_SYNC.local;
+  return (
+    <header style={{ position: "sticky", top: 0, zIndex: 15, background: C.noite, borderBottom: `1px solid ${C.line}`,
+      padding: "calc(10px + env(safe-area-inset-top)) 16px 10px", display: "flex", alignItems: "center", gap: 12 }}>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontFamily: SERIF, fontSize: 19, lineHeight: 1.2 }}>{titulo}</div>
+        <div style={{ fontSize: 11.5, color: C.ink2, marginTop: 2, display: "flex", alignItems: "center", gap: 6 }}>
+          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{naoComecou
+            ? `${nomeDoCurso(curso)} começa na semana de ${fmt(cfg.semanaBaseSeg)}` : `Semana ${cfg.semanaAtual} · ${rotuloSemana(segAtual)}`}</span>
+          <span title={t} aria-label={t} style={{ width: 6, height: 6, borderRadius: 3, background: cor, display: "inline-block", flexShrink: 0 }} />
+        </div>
+      </div>
+      <div style={{ textAlign: "right", flexShrink: 0 }} aria-label={`${feitos} de ${total} pontos da semana`}>
+        <div style={{ fontFamily: SERIF, fontSize: 17 }}>{feitos}<span style={{ color: C.ink2, fontSize: 13 }}>/{total} pts</span></div>
+        <div style={{ width: 72, height: 4, background: C.line, borderRadius: 2, marginTop: 4, marginLeft: "auto" }}>
+          <div style={{ width: `${total ? Math.min(100, (100 * feitos) / total) : 0}%`, height: "100%", borderRadius: 2, background: corDoProgresso(total ? feitos / total : 0) }} />
+        </div>
+      </div>
+    </header>
+  );
+}
 function Anel({ pct, tamanho = 84, traco = 7, rotulo }) {
   const r = (tamanho - traco) / 2, circ = 2 * Math.PI * r;
   return (
@@ -2474,7 +2518,6 @@ function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, anki, troc
 
   return (
     <div>
-      <Grafico registro={registro} segAtual={segAtual} plano={plano} />
       {deHoje && <CartaoHoje dia={deHoje} concluir={concluir} cfg={cfg} anki={anki} irParaEscala={irParaEscala} flash={flash} />}
       <TrocaBonus itens={todosItens.filter((i) => i.tipo === "bonus")} aberto={trocaAberta} setAberto={setTrocaAberta}
         trocar={trocarBonus} manter={manterBonus} perguntado={!!s.bonusPerguntado} />
@@ -2526,6 +2569,7 @@ function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, anki, troc
             <Concluido key={p.id} p={p} desfazer={desfazer} peloAnki={!!(s.auto || {})[p.id]}
               idQ={"q_" + segAtual + "_" + p.id} questoes={questoes} registrarQuestoes={registrarQuestoes} />))}
         </div></>)}
+      <div style={{ marginTop: 22 }}><Grafico registro={registro} segAtual={segAtual} plano={plano} /></div>
     </div>
   );
 }
@@ -2799,7 +2843,8 @@ function Bonus({ bonus, cfg, setCfg, toggle }) {
     border: `1px solid ${a ? C.acento : C.line}`, background: a ? C.acentoSuave : "transparent", color: a ? C.acento : C.ink2, fontWeight: a ? 600 : 400 });
   return (
     <div>
-      <Secao titulo="Banca de referência">
+      <SecaoTitulo texto="Banca de referência" />
+      <div style={CARTAO}>
         <div style={{ display: "flex", gap: 7 }}>
           {[["usp", "USP-SP"], ["unifesp", "Unifesp"], ["ambas", "Ambas"]].map(([k, l]) => (
             <button key={k} onClick={() => setCfg({ ...cfg, bancaFoco: k })} style={bf(cfg.bancaFoco === k)}>{l}</button>))}
@@ -2808,7 +2853,7 @@ function Bonus({ bonus, cfg, setCfg, toggle }) {
           {pend.length} bônus prioritárias e {baixa.length} de baixa prioridade. Todas entram na agenda a 3 pontos cada;
           as de até uma estrela só depois que as demais couberem.
         </div>
-      </Secao>
+      </div>
       <SecaoTitulo texto="Fila de aulas bônus" />
       {pend.map((x) => (
         <div key={x.id} style={{ background: C.surface, padding: "10px 12px", marginBottom: 6, borderLeft: `3px solid ${C.star}`,
@@ -2892,8 +2937,9 @@ function Desempenho({ blocos, questoes = {}, registrarQuestoes }) {
 }
 
 function Mapa({ blocos, recuar, avancar, cfg, adiados, questoes = {}, registrarQuestoes }) {
-  const passo = { width: 24, height: 24, border: `1px solid ${C.line}`, background: "transparent", color: C.ink,
-    fontSize: 14, lineHeight: 1, cursor: "pointer", padding: 0, fontFamily: SANS };
+  const passo = { width: 34, height: 34, borderRadius: 8, border: `1px solid ${C.line}`, background: "transparent", color: C.ink,
+    fontSize: 17, lineHeight: 1, cursor: "pointer", padding: 0, fontFamily: SANS };
+  const [verConcluidas, setVerConcluidas] = useState(false);
   const porSemana = {};
   blocos.forEach((b) => (porSemana[b.semana] ||= []).push(b));
   // acerto acumulado de cada tema
@@ -2906,12 +2952,16 @@ function Mapa({ blocos, recuar, avancar, cfg, adiados, questoes = {}, registrarQ
       <div style={{ fontSize: 12, color: C.ink2, margin: "-2px 0 10px", lineHeight: 1.5 }}>
         Em cada matéria, + marca a etapa atual como feita e − desmarca a última, restaurando as datas anteriores.
       </div>
-      {Object.keys(porSemana).sort().map((s) => {
+      {(() => { const n = Object.values(porSemana).filter((l) => l.every((b) => b.etapa >= CONCLUIDO)).length;
+        return n > 0 && <button onClick={() => setVerConcluidas(!verConcluidas)} aria-expanded={verConcluidas}
+          style={{ ...BOTAO2, width: "100%", marginBottom: 10, borderColor: C.line, color: C.ink2, fontSize: 13 }}>
+          {verConcluidas ? `Esconder as ${n} semanas concluídas` : `Mostrar as ${n} semanas concluídas`}</button>; })()}
+      {Object.keys(porSemana).sort().filter((s) => verConcluidas || !porSemana[s].every((b) => b.etapa >= CONCLUIDO)).map((s) => {
         const itens = porSemana[s];
         const media = itens.reduce((x, b) => x + Math.min(b.etapa, CONCLUIDO), 0) / (itens.length * CONCLUIDO);
         const atual = Number(s) === cfg.semanaAtual;
         return (
-          <div key={s} style={{ background: C.surface, padding: "10px 12px", marginBottom: 6, outline: atual ? `1.5px solid ${C.acento}` : "none" }}>
+          <div key={s} style={{ background: C.surface, padding: "10px 12px", marginBottom: 8, borderRadius: 12, outline: atual ? `1.5px solid ${C.acento}` : "none" }}>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: atual ? C.acento : C.ink2, marginBottom: 5 }}>
               <span>Semana {s}{atual ? " · atual" : ""}</span><span>{Math.round(media * 100)}%</span>
             </div>
@@ -2919,7 +2969,7 @@ function Mapa({ blocos, recuar, avancar, cfg, adiados, questoes = {}, registrarQ
               <div style={{ width: media * 100 + "%", height: "100%", background: C.acento }} />
             </div>
             {itens.map((b) => (
-              <div key={b.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13.5, lineHeight: 1.45, marginBottom: 3 }}>
+              <div key={b.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: 13.5, lineHeight: 1.45, marginBottom: 5 }}>
                 <span style={{ borderLeft: `3px solid ${areaColor(b.area)}`, paddingLeft: 7 }}>
                   {b.tema}{adiados[b.id + ":" + b.etapa] ? <span style={{ color: C.amber }}> · adiada {adiados[b.id + ":" + b.etapa]}×</span> : null}
                   {acerto[b.id] && acerto[b.id].feitas > 0 ? <span style={{ color: corDoProgresso(pctAcerto(acerto[b.id]) / 100), fontSize: 11.5 }}> · {pctAcerto(acerto[b.id])}% em {acerto[b.id].feitas}</span> : null}
@@ -3355,22 +3405,18 @@ function Dados({ estado, aplicarEstado, setCfg, setBlocos, setAdiados, plano, ho
 
   return (
     <div>
-      <SecaoTitulo texto="Sincronização" />
-      <PainelSync sync={sync} />
+      <div style={{ ...nota(14), marginBottom: 4 }}>Toque numa seção para abrir.</div>
+      <Grupo titulo="Sincronização" resumo={(ROTULO_SYNC[sync && sync.status] || ROTULO_SYNC.local)[0] + (sync && sync.user && sync.user.email ? ` · ${sync.user.email}` : "")}>
+        <PainelSync sync={sync} /></Grupo>
+      <Grupo titulo="Versão e atualizações" resumo={`Versão ${APP_VERSION}`}><PainelVersao /></Grupo>
+      <Grupo titulo="Curso e cronograma" resumo={nomeDoCurso(curso)}>
+        <PainelCurso curso={curso} trocarCurso={trocarCurso} blocos={blocos} /></Grupo>
+      <Grupo titulo="Internato" resumo={cfg.internato && (cfg.internato.blocos || []).length ? `${cfg.internato.blocos.length} blocos a partir de ${fmt(cfg.internato.inicio)}` : "não configurado"}>
+        <PainelInternato cfg={cfg} setCfg={setCfg} /></Grupo>
+      <Grupo titulo="Anki" resumo={cfgCartoes(cfg).ativo ? "flashcards do app em uso" : locAnki && locAnki.ativo ? "leitura ligada" : "leitura desligada"}>
+        <PainelAnki cfg={cfg} setCfg={setCfg} blocos={blocos} lerAnki={lerAnki} ankiMsg={ankiMsg} locAnki={locAnki} setLocAnki={setLocAnki} /></Grupo>
 
-      <SecaoTitulo texto="Versão e atualizações" />
-      <PainelVersao />
-
-      <SecaoTitulo texto="Curso e cronograma" />
-      <PainelCurso curso={curso} trocarCurso={trocarCurso} blocos={blocos} />
-
-      <SecaoTitulo texto="Internato" />
-      <PainelInternato cfg={cfg} setCfg={setCfg} />
-
-      <SecaoTitulo texto="Anki" />
-      <PainelAnki cfg={cfg} setCfg={setCfg} blocos={blocos} lerAnki={lerAnki} ankiMsg={ankiMsg} locAnki={locAnki} setLocAnki={setLocAnki} />
-
-      <Secao titulo={cfg.internato ? "Capacidade fora do internato" : "Capacidade semanal"}>
+      <Secao titulo={cfg.internato ? "Capacidade fora do internato" : "Capacidade semanal"} resumo={`${cfg.pontosSemana} pontos por semana`}>
         <Faixa cfg={cfg} setCfg={setCfg} chave="pontosSemana" min="10" max="60" passo="1" />
         <div style={{ fontSize: 13, marginTop: 6 }}>{cfg.pontosSemana} pontos por semana</div>
         <div style={{ fontSize: 12, color: C.ink2, marginTop: 8, lineHeight: 1.6 }}>
@@ -3380,7 +3426,7 @@ function Dados({ estado, aplicarEstado, setCfg, setBlocos, setAdiados, plano, ho
         </div>
       </Secao>
 
-      <Secao titulo="Horizonte do planejamento">
+      <Secao titulo="Horizonte do planejamento" resumo={`carga cheia até ${fmt(cfg.fimPrimario)}`}>
         <label style={rotulo}>Última aula do curso</label>
         <input style={{ ...CAMPO, marginTop: 5, marginBottom: 12 }} type="date" value={cfg.fimCronograma}
           onChange={(e) => setCfg({ ...cfg, fimCronograma: e.target.value })} />
@@ -3399,7 +3445,7 @@ function Dados({ estado, aplicarEstado, setCfg, setBlocos, setAdiados, plano, ho
         </div>
       </Secao>
 
-      <Secao titulo="Redistribuição de metas">
+      <Secao titulo="Redistribuição de metas" resumo={`em ${cfg.janelaRedistribuicao} semanas · até ${cfg.maxRevisoes} revisões e ${cfg.maxBonus} bônus`}>
         <Faixa cfg={cfg} setCfg={setCfg} chave="janelaRedistribuicao" min="1" max="6" passo="1" />
         <div style={{ fontSize: 13, marginTop: 6 }}>Espalhar por {cfg.janelaRedistribuicao} semanas</div>
         <div style={{ marginTop: 12 }}>
@@ -3421,22 +3467,22 @@ function Dados({ estado, aplicarEstado, setCfg, setBlocos, setAdiados, plano, ho
           onClick={() => { setAdiados({}); setMsg("Contador de adiamentos zerado."); }}>Zerar contador de adiamentos</button>
       </Secao>
 
-      <Secao titulo="Aulas bônus">
+      <Secao titulo="Aulas bônus" resumo={cfg.incluirBaixaPrioridade ? "com as de baixa prioridade" : "só as prioritárias"}>
         <Faixa cfg={cfg} setCfg={setCfg} chave="semanasAdiamentoBonus" min="1" max="12" passo="1" cor={C.star} />
         <div style={{ fontSize: 13, marginTop: 6 }}>Bônus trocada volta à fila depois de {cfg.semanasAdiamentoBonus} semanas</div>
         <div style={nota(7)}>
           No começo de cada semana o app pergunta se você quer trocar as bônus sugeridas. As trocadas saem da
           semana e entram outras do mesmo nível de estrelas, enquanto houver.
         </div>
-      </Secao>
-      <div style={CARTAO}>
+        <div style={{ marginTop: 14, borderTop: `1px solid ${C.line}`, paddingTop: 12 }}>
         <Opcao marcada={cfg.incluirBaixaPrioridade} aoMudar={(v) => setCfg({ ...cfg, incluirBaixaPrioridade: v })} cor={C.card}>Incluir bônus de até uma estrela na agenda</Opcao>
         <div style={{ fontSize: 12, color: C.ink2, marginTop: 10, lineHeight: 1.55 }}>
           Ligado, entram no fim da fila. Desligado, ficam disponíveis só na aba Bônus.
         </div>
-      </div>
+        </div>
+      </Secao>
 
-      <Secao titulo="Exportar e restaurar">
+      <Secao titulo="Exportar e restaurar" resumo="backup, plano, histórico e questões">
         <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
           <button style={BOTAO} onClick={() => exportar("backup")}>Backup completo</button>
           <button style={BOTAO2} onClick={() => exportar("plano")}>Plano semanal</button>
@@ -3464,7 +3510,7 @@ function Dados({ estado, aplicarEstado, setCfg, setBlocos, setAdiados, plano, ho
         {msg && <div style={{ fontSize: 12.5, color: C.acento, marginTop: 9 }}>{msg}</div>}
       </Secao>
 
-      <Secao titulo="Semana atual e prova">
+      <Secao titulo="Semana atual e prova" resumo={`semana ${cfg.semanaAtual} · ${cfg.nomeProva} em ${fmt(cfg.dataProva)}`}>
         <input style={CAMPO} type="number" min="1" max={ORDEM_SEMANAS[ORDEM_SEMANAS.length - 1] || 46} value={cfg.semanaAtual}
           onChange={(e) => setCfg({ ...cfg, semanaAtual: Number(e.target.value) || 1, semanaBaseSeg: sabado(hoje) })} />
         <div style={nota(7)}>
@@ -3492,10 +3538,25 @@ const BOTAO2 = { ...BOTAO, background: "transparent", color: C.acento, border: `
 const nota = (mt = 7, cor = C.ink2) => ({ fontSize: 12, color: cor, marginTop: mt, lineHeight: 1.5 });
 const rotulo = { fontSize: 12.5, color: C.ink2, display: "block" };
 
-const Secao = ({ titulo, cor, children }) => (<>
-  <SecaoTitulo texto={titulo} cor={cor} />
-  <div style={CARTAO}>{children}</div>
-</>);
+// seção da aba Dados: abre e fecha; lembra o que ficou aberto enquanto o app estiver aberto
+const GRUPOS_ABERTOS = new Set();
+function Grupo({ titulo, resumo, children }) {
+  const [aberto, setAberto] = useState(() => GRUPOS_ABERTOS.has(titulo));
+  const alternar = () => { if (aberto) GRUPOS_ABERTOS.delete(titulo); else GRUPOS_ABERTOS.add(titulo); setAberto(!aberto); };
+  return (
+    <div style={{ borderBottom: `1px solid ${C.line}` }}>
+      <button data-grupo="" aria-expanded={aberto} onClick={alternar} style={{ width: "100%", display: "flex", alignItems: "center", gap: 10,
+        justifyContent: "space-between", background: "none", border: "none", padding: "14px 2px", cursor: "pointer", color: C.ink, textAlign: "left", fontFamily: SANS }}>
+        <span style={{ minWidth: 0 }}>
+          <span style={{ fontFamily: SERIF, fontSize: 16, display: "block" }}>{titulo}</span>
+          {resumo && <span style={{ fontSize: 12, color: C.ink2, display: "block", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{resumo}</span>}
+        </span>
+        <span aria-hidden="true" style={{ color: C.ink2, fontSize: 18, transform: aberto ? "rotate(90deg)" : "none", transition: "transform .15s" }}>›</span>
+      </button>
+      {aberto && <div style={{ paddingBottom: 16 }}>{children}</div>}
+    </div>);
+}
+const Secao = ({ titulo, resumo, children }) => <Grupo titulo={titulo} resumo={resumo}><div style={CARTAO}>{children}</div></Grupo>;
 const Opcao = ({ marcada, aoMudar, cor = C.acento, children }) => (
   <label style={{ display: "flex", alignItems: "center", gap: 9, fontSize: 13, cursor: "pointer" }}>
     <input type="checkbox" checked={marcada} onChange={(e) => aoMudar(e.target.checked)}

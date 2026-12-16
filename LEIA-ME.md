@@ -212,7 +212,7 @@ A aba **Cartões** guarda e agenda os flashcards no próprio app, sem depender d
   retenção desejada de 90% e limite de cartões novos por dia ajustáveis em **Ajustes**. Nenhum intervalo passa da
   data da prova. Como no Anki, a data de cada revisão varia alguns dias; aqui a variação favorece os dias com mais
   tempo pela escala do internato, e dias “sem estudo” não recebem revisões.
-- **Criar cartões**: o botão **+** (canto de baixo, em todas as abas menos Dados) abre o editor com o cursor na
+- **Criar cartões**: o botão **+** (canto de baixo, em todas as abas menos Mapa e Dados) abre o editor com o cursor na
   frente. O tipo se escolhe com um toque (Básico, Frente e verso, Omissão); no Básico, selecionar um trecho e tocar
   em [...] já transforma a nota em omissão. Foto, Galeria, imagem colada (Ctrl+V) ou arrastada entram comprimidas;
   texto colado entra sem a formatação de origem. O baralho é o último usado, e as aulas de hoje e da semana

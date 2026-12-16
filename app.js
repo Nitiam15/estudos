@@ -1617,7 +1617,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 
 "use strict";
 const { useState, useEffect, useMemo, useCallback, useRef } = React;
-const APP_VERSION = "2.4.0";
+const APP_VERSION = "2.5.0";
 /* ============================================================
    PLANEJAMENTO DE ESTUDOS — provas de residência (Unifesp e USP-SP)
    Cronograma padrão: MEDPlanner | MEDCURSO 2026 (Notion); outro curso entra pelo importador
@@ -4276,7 +4276,8 @@ function App() {
     }, [pronto, ankiEfetivo, sem0, registro, segAtual, cfg.ankiAuto, concluir, desfazer]);
     if (!pronto)
         return React.createElement("div", { style: { padding: 24, fontFamily: SANS, color: C.ink2 } }, "Carregando\u2026");
-    const abas = [["semana", "Semana"], ["plano", "Plano"], ["cartoes", "Cartões"], ["bonus", "Bônus"], ["mapa", "Mapa"], ["dados", "Dados"]];
+    // ordem pelo uso: o dia a dia (Semana, Cartões), o planejamento (Plano), o acompanhamento (Mapa, Bônus) e os ajustes
+    const abas = [["semana", "Semana"], ["cartoes", "Cartões"], ["plano", "Plano"], ["mapa", "Mapa"], ["bonus", "Bônus"], ["dados", "Dados"]];
     return (React.createElement("div", { style: { fontFamily: SANS, background: C.base, color: C.ink, minHeight: "100vh" } },
         temAtualizacao && (React.createElement("div", { style: { background: C.acentoSuave, borderBottom: `1px solid ${C.acento}`, padding: "10px 14px",
                 display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 } },
@@ -4289,8 +4290,10 @@ function App() {
                 else
                     setViradaDepois(true); } })
             : !viradaDepois && passoVirada && (React.createElement(PainelVirada, { k: pendentesDaVirada.k, itens: pendentesDaVirada.itens, fechar: fecharVirada, depois: () => setViradaDepois(true) })),
-        React.createElement(Cabecalho, { plano: plano, cfg: cfg, blocos: blocos, hoje: hoje, registro: registro, segAtual: segAtual, sync: sync, curso: curso }),
-        React.createElement("div", { style: { padding: "0 14px 132px" } },
+        aba === "semana"
+            ? React.createElement(Cabecalho, { plano: plano, cfg: cfg, blocos: blocos, hoje: hoje, registro: registro, segAtual: segAtual, sync: sync, curso: curso })
+            : React.createElement(CabecalhoCompacto, { titulo: (abas.find(([k]) => k === aba) || [])[1], cfg: cfg, registro: registro, segAtual: segAtual, sync: sync, curso: curso }),
+        React.createElement("div", { style: { padding: "0 14px calc(150px + env(safe-area-inset-bottom))" } },
             aba === "semana" && React.createElement(Semana, { plano: plano, cfg: cfg, registro: registro, segAtual: segAtual, concluir: concluir, desfazer: desfazer, anki: ankiEfetivo, trocarBonus: trocarBonus, manterBonus: marcarPerguntado, bonusAdiado: bonusAdiado, abrirManter: regAtual ? () => setManterAberto(true) : null, dias: dias, hoje: hoje, questoes: questoes, registrarQuestoes: registrarQuestoes, irParaEscala: () => setAba("plano"), flash: cartoesAtivos ? { estudar: () => estudar(null, "Todos os baralhos") } : null, leitorAnki: !cartoesAtivos && locAnki.ativo ? { fonte: fonteAnki(locAnki), msg: ankiMsg, ler: lerAnki, dono: (outroLeitor(cfg) || {}).nome } : null }),
             aba === "plano" && React.createElement(PlanoSemanal, { plano: plano, segAtual: segAtual, cfg: cfg, escala: escala, hoje: hoje, marcarDia: marcarDia, confirmarMes: confirmarMes, irParaDados: () => setAba("dados") }),
             aba === "cartoes" && React.createElement(PainelCartoes, { cfg: cfg, setCfg: setCfg, estudar: estudar, editar: (n) => setEditando(n) }),
@@ -4300,15 +4303,55 @@ function App() {
             aba === "dados" && React.createElement(Dados, { estado: atual.current, aplicarEstado: aplicarEstado, setCfg: setCfg, setBlocos: setBlocos, setAdiados: setAdiados, plano: plano, hoje: hoje, sync: sync, lerAnki: lerAnki, ankiMsg: ankiMsg, locAnki: cartoesAtivos ? { ...locAnki, baralhos: baralhosApp } : locAnki, setLocAnki: setLocAnki, trocarCurso: trocarCurso })),
         estudo && React.createElement(TelaEstudo, { filtro: estudo.filtro, titulo: estudo.titulo, fechar: () => setEstudo(null), editar: (n) => setEditando(n) }),
         editando !== undefined && React.createElement(EditorNota, { key: editando ? editando.id : "nova", nota: editando, fechar: () => setEditando(undefined), sugestoes: sugestoesCartao }),
-        !estudo && editando === undefined && aba !== "dados" && React.createElement("button", { "aria-label": "Novo flashcard", onClick: () => setEditando(null), style: { position: "fixed", right: 16, bottom: 68, zIndex: 25, width: 54, height: 54, borderRadius: 27, border: "none", cursor: "pointer",
+        !estudo && editando === undefined && aba !== "dados" && aba !== "mapa" && React.createElement("button", { "aria-label": "Novo flashcard", onClick: () => setEditando(null), style: { position: "fixed", right: 16, bottom: "calc(76px + env(safe-area-inset-bottom))", zIndex: 25, width: 52, height: 52, borderRadius: 26, border: "none", cursor: "pointer",
                 background: C.acento, color: C.noite, fontSize: 30, lineHeight: 1, fontFamily: SANS, boxShadow: "0 4px 14px rgba(0,0,0,0.32)" } }, "+"),
-        React.createElement("nav", { style: { position: "fixed", bottom: 0, left: 0, right: 0, display: "flex", background: C.surface, borderTop: `1px solid ${C.line}`, zIndex: 20 } }, abas.map(([k, l]) => (React.createElement("button", { key: k, onClick: () => setAba(k), style: {
-                flex: 1, padding: "12px 2px 16px", border: "none", background: "none", fontFamily: SANS, fontSize: 11.5,
-                cursor: "pointer", color: aba === k ? C.acento : C.ink2, fontWeight: aba === k ? 650 : 450,
+        React.createElement("nav", { style: { position: "fixed", bottom: 0, left: 0, right: 0, display: "flex", background: C.surface, borderTop: `1px solid ${C.line}`, zIndex: 20,
+                paddingBottom: "env(safe-area-inset-bottom)" } }, abas.map(([k, l]) => (React.createElement("button", { key: k, onClick: () => { setAba(k); window.scrollTo(0, 0); }, "aria-current": aba === k ? "page" : undefined, style: {
+                flex: 1, minHeight: 58, padding: "7px 2px 8px", border: "none", background: "none", fontFamily: SANS, fontSize: 11,
+                cursor: "pointer", color: aba === k ? C.acento : C.ink2, fontWeight: aba === k ? 650 : 450, display: "flex", flexDirection: "column",
+                alignItems: "center", justifyContent: "center", gap: 3,
                 borderTop: aba === k ? `2px solid ${C.acento}` : "2px solid transparent", marginTop: -1
-            } }, l))))));
+            } },
+            React.createElement(IconeAba, { k: k }),
+            l))))));
 }
 /* ---------- CABEÇALHO ---------- */
+// ícones da barra inferior (traço, na cor do texto da aba)
+const ICONES_ABA = {
+    semana: "M4 6.5h2.2M4 12h2.2M4 17.5h2.2M9.5 6.5H20M9.5 12H20M9.5 17.5H20",
+    cartoes: "M7.5 4.5h11a1.5 1.5 0 0 1 1.5 1.5v9.5M4 8.5a1.5 1.5 0 0 1 1.5-1.5h10A1.5 1.5 0 0 1 17 8.5v10a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 4 18.5z",
+    plano: "M4.5 6.5h15v13h-15zM4.5 10.5h15M8.5 4v4M15.5 4v4",
+    mapa: "M4 19.5V13M9.3 19.5V9M14.7 19.5V11.5M20 19.5V5",
+    bonus: "M12 4.5l2.3 4.7 5.2.7-3.8 3.6.9 5.1L12 16.2l-4.6 2.4.9-5.1-3.8-3.6 5.2-.7z",
+    dados: "M5 7h8M17 7h2M5 12h2M11 12h8M5 17h10M19 17h0M15 5v4M9 10v4M17 15v4",
+};
+const IconeAba = ({ k }) => (React.createElement("svg", { width: "22", height: "22", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.7", strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
+    React.createElement("path", { d: ICONES_ABA[k] })));
+// fora da Semana: uma linha só, fixa no alto (semana, sincronização e pontos), para o conteúdo começar logo
+function CabecalhoCompacto({ titulo, cfg, registro, segAtual, sync, curso }) {
+    const naoComecou = !!cfg.semanaBaseSeg && cfg.semanaBaseSeg > segAtual;
+    const s = registro[segAtual] || { planejados: [], feitos: [] };
+    const total = s.planejados.reduce((a, p) => a + (p.peso || 0), 0);
+    const feitos = s.planejados.filter((p) => s.feitos.includes(p.id)).reduce((a, p) => a + (p.peso || 0), 0);
+    const [t, cor] = (sync && ROTULO_SYNC[sync.status]) || ROTULO_SYNC.local;
+    return (React.createElement("header", { style: { position: "sticky", top: 0, zIndex: 15, background: C.noite, borderBottom: `1px solid ${C.line}`,
+            padding: "calc(10px + env(safe-area-inset-top)) 16px 10px", display: "flex", alignItems: "center", gap: 12 } },
+        React.createElement("div", { style: { flex: 1, minWidth: 0 } },
+            React.createElement("div", { style: { fontFamily: SERIF, fontSize: 19, lineHeight: 1.2 } }, titulo),
+            React.createElement("div", { style: { fontSize: 11.5, color: C.ink2, marginTop: 2, display: "flex", alignItems: "center", gap: 6 } },
+                React.createElement("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, naoComecou
+                    ? `${nomeDoCurso(curso)} começa na semana de ${fmt(cfg.semanaBaseSeg)}` : `Semana ${cfg.semanaAtual} · ${rotuloSemana(segAtual)}`),
+                React.createElement("span", { title: t, "aria-label": t, style: { width: 6, height: 6, borderRadius: 3, background: cor, display: "inline-block", flexShrink: 0 } }))),
+        React.createElement("div", { style: { textAlign: "right", flexShrink: 0 }, "aria-label": `${feitos} de ${total} pontos da semana` },
+            React.createElement("div", { style: { fontFamily: SERIF, fontSize: 17 } },
+                feitos,
+                React.createElement("span", { style: { color: C.ink2, fontSize: 13 } },
+                    "/",
+                    total,
+                    " pts")),
+            React.createElement("div", { style: { width: 72, height: 4, background: C.line, borderRadius: 2, marginTop: 4, marginLeft: "auto" } },
+                React.createElement("div", { style: { width: `${total ? Math.min(100, (100 * feitos) / total) : 0}%`, height: "100%", borderRadius: 2, background: corDoProgresso(total ? feitos / total : 0) } })))));
+}
 function Anel({ pct, tamanho = 84, traco = 7, rotulo }) {
     const r = (tamanho - traco) / 2, circ = 2 * Math.PI * r;
     return (React.createElement("svg", { width: tamanho, height: tamanho, style: { display: "block", margin: "0 auto" } },
@@ -4586,7 +4629,6 @@ function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, anki, troc
     const feitoPts = s.planejados.filter((p) => feitos.has(p.id)).reduce((a, p) => a + (p.peso || 0), 0);
     const metaPts = s.planejados.reduce((a, p) => a + (p.peso || 0), 0);
     return (React.createElement("div", null,
-        React.createElement(Grafico, { registro: registro, segAtual: segAtual, plano: plano }),
         deHoje && React.createElement(CartaoHoje, { dia: deHoje, concluir: concluir, cfg: cfg, anki: anki, irParaEscala: irParaEscala, flash: flash }),
         React.createElement(TrocaBonus, { itens: todosItens.filter((i) => i.tipo === "bonus"), aberto: trocaAberta, setAberto: setTrocaAberta, trocar: trocarBonus, manter: manterBonus, perguntado: !!s.bonusPerguntado }),
         sem && sem.pontos > sem.cap && (React.createElement("div", { style: { marginTop: 14 } },
@@ -4638,7 +4680,9 @@ function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, anki, troc
             l.map((it) => React.createElement(Item, { key: it.id, item: it, concluir: concluir, cfg: cfg, anki: anki }))))),
         s.feitos.length > 0 && (React.createElement(React.Fragment, null,
             React.createElement(SecaoTitulo, { texto: `Concluídos nesta semana · ${s.feitos.length}` }),
-            React.createElement("div", { style: { background: C.surface, padding: "8px 12px" } }, s.planejados.filter((p) => feitos.has(p.id)).map((p) => (React.createElement(Concluido, { key: p.id, p: p, desfazer: desfazer, peloAnki: !!(s.auto || {})[p.id], idQ: "q_" + segAtual + "_" + p.id, questoes: questoes, registrarQuestoes: registrarQuestoes }))))))));
+            React.createElement("div", { style: { background: C.surface, padding: "8px 12px" } }, s.planejados.filter((p) => feitos.has(p.id)).map((p) => (React.createElement(Concluido, { key: p.id, p: p, desfazer: desfazer, peloAnki: !!(s.auto || {})[p.id], idQ: "q_" + segAtual + "_" + p.id, questoes: questoes, registrarQuestoes: registrarQuestoes })))))),
+        React.createElement("div", { style: { marginTop: 22 } },
+            React.createElement(Grafico, { registro: registro, segAtual: segAtual, plano: plano }))));
 }
 function Concluido({ p, desfazer, peloAnki, idQ, questoes = {}, registrarQuestoes }) {
     const [aberto, setAberto] = useState(false);
@@ -4908,7 +4952,8 @@ function Bonus({ bonus, cfg, setCfg, toggle }) {
     const bf = (a) => ({ flex: 1, padding: "9px 6px", fontSize: 12.5, cursor: "pointer", fontFamily: SANS,
         border: `1px solid ${a ? C.acento : C.line}`, background: a ? C.acentoSuave : "transparent", color: a ? C.acento : C.ink2, fontWeight: a ? 600 : 400 });
     return (React.createElement("div", null,
-        React.createElement(Secao, { titulo: "Banca de refer\u00EAncia" },
+        React.createElement(SecaoTitulo, { texto: "Banca de refer\u00EAncia" }),
+        React.createElement("div", { style: CARTAO },
             React.createElement("div", { style: { display: "flex", gap: 7 } }, [["usp", "USP-SP"], ["unifesp", "Unifesp"], ["ambas", "Ambas"]].map(([k, l]) => (React.createElement("button", { key: k, onClick: () => setCfg({ ...cfg, bancaFoco: k }), style: bf(cfg.bancaFoco === k) }, l)))),
             React.createElement("div", { style: nota(10) },
                 pend.length,
@@ -4994,8 +5039,9 @@ function Desempenho({ blocos, questoes = {}, registrarQuestoes }) {
                     !tema && React.createElement("button", { style: { ...BOTAO2, marginTop: 8 }, onClick: () => setNovo(false) }, "Cancelar")))));
 }
 function Mapa({ blocos, recuar, avancar, cfg, adiados, questoes = {}, registrarQuestoes }) {
-    const passo = { width: 24, height: 24, border: `1px solid ${C.line}`, background: "transparent", color: C.ink,
-        fontSize: 14, lineHeight: 1, cursor: "pointer", padding: 0, fontFamily: SANS };
+    const passo = { width: 34, height: 34, borderRadius: 8, border: `1px solid ${C.line}`, background: "transparent", color: C.ink,
+        fontSize: 17, lineHeight: 1, cursor: "pointer", padding: 0, fontFamily: SANS };
+    const [verConcluidas, setVerConcluidas] = useState(false);
     const porSemana = {};
     blocos.forEach((b) => { var _a; return (porSemana[_a = b.semana] || (porSemana[_a] = [])).push(b); });
     // acerto acumulado de cada tema
@@ -5005,11 +5051,15 @@ function Mapa({ blocos, recuar, avancar, cfg, adiados, questoes = {}, registrarQ
         registrarQuestoes && React.createElement(Desempenho, { blocos: blocos, questoes: questoes, registrarQuestoes: registrarQuestoes }),
         React.createElement(SecaoTitulo, { texto: `${Object.keys(porSemana).length} semanas · você está na ${cfg.semanaAtual}` }),
         React.createElement("div", { style: { fontSize: 12, color: C.ink2, margin: "-2px 0 10px", lineHeight: 1.5 } }, "Em cada mat\u00E9ria, + marca a etapa atual como feita e \u2212 desmarca a \u00FAltima, restaurando as datas anteriores."),
-        Object.keys(porSemana).sort().map((s) => {
+        (() => {
+            const n = Object.values(porSemana).filter((l) => l.every((b) => b.etapa >= CONCLUIDO)).length;
+            return n > 0 && React.createElement("button", { onClick: () => setVerConcluidas(!verConcluidas), "aria-expanded": verConcluidas, style: { ...BOTAO2, width: "100%", marginBottom: 10, borderColor: C.line, color: C.ink2, fontSize: 13 } }, verConcluidas ? `Esconder as ${n} semanas concluídas` : `Mostrar as ${n} semanas concluídas`);
+        })(),
+        Object.keys(porSemana).sort().filter((s) => verConcluidas || !porSemana[s].every((b) => b.etapa >= CONCLUIDO)).map((s) => {
             const itens = porSemana[s];
             const media = itens.reduce((x, b) => x + Math.min(b.etapa, CONCLUIDO), 0) / (itens.length * CONCLUIDO);
             const atual = Number(s) === cfg.semanaAtual;
-            return (React.createElement("div", { key: s, style: { background: C.surface, padding: "10px 12px", marginBottom: 6, outline: atual ? `1.5px solid ${C.acento}` : "none" } },
+            return (React.createElement("div", { key: s, style: { background: C.surface, padding: "10px 12px", marginBottom: 8, borderRadius: 12, outline: atual ? `1.5px solid ${C.acento}` : "none" } },
                 React.createElement("div", { style: { display: "flex", justifyContent: "space-between", fontSize: 12, color: atual ? C.acento : C.ink2, marginBottom: 5 } },
                     React.createElement("span", null,
                         "Semana ",
@@ -5020,7 +5070,7 @@ function Mapa({ blocos, recuar, avancar, cfg, adiados, questoes = {}, registrarQ
                         "%")),
                 React.createElement("div", { style: { height: 3, background: C.line, marginBottom: 7 } },
                     React.createElement("div", { style: { width: media * 100 + "%", height: "100%", background: C.acento } })),
-                itens.map((b) => (React.createElement("div", { key: b.id, style: { display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13.5, lineHeight: 1.45, marginBottom: 3 } },
+                itens.map((b) => (React.createElement("div", { key: b.id, style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: 13.5, lineHeight: 1.45, marginBottom: 5 } },
                     React.createElement("span", { style: { borderLeft: `3px solid ${areaColor(b.area)}`, paddingLeft: 7 } },
                         b.tema,
                         adiados[b.id + ":" + b.etapa] ? React.createElement("span", { style: { color: C.amber } },
@@ -5447,17 +5497,18 @@ function Dados({ estado, aplicarEstado, setCfg, setBlocos, setAdiados, plano, ho
         baixar(n, out);
     };
     return (React.createElement("div", null,
-        React.createElement(SecaoTitulo, { texto: "Sincroniza\u00E7\u00E3o" }),
-        React.createElement(PainelSync, { sync: sync }),
-        React.createElement(SecaoTitulo, { texto: "Vers\u00E3o e atualiza\u00E7\u00F5es" }),
-        React.createElement(PainelVersao, null),
-        React.createElement(SecaoTitulo, { texto: "Curso e cronograma" }),
-        React.createElement(PainelCurso, { curso: curso, trocarCurso: trocarCurso, blocos: blocos }),
-        React.createElement(SecaoTitulo, { texto: "Internato" }),
-        React.createElement(PainelInternato, { cfg: cfg, setCfg: setCfg }),
-        React.createElement(SecaoTitulo, { texto: "Anki" }),
-        React.createElement(PainelAnki, { cfg: cfg, setCfg: setCfg, blocos: blocos, lerAnki: lerAnki, ankiMsg: ankiMsg, locAnki: locAnki, setLocAnki: setLocAnki }),
-        React.createElement(Secao, { titulo: cfg.internato ? "Capacidade fora do internato" : "Capacidade semanal" },
+        React.createElement("div", { style: { ...nota(14), marginBottom: 4 } }, "Toque numa se\u00E7\u00E3o para abrir."),
+        React.createElement(Grupo, { titulo: "Sincroniza\u00E7\u00E3o", resumo: (ROTULO_SYNC[sync && sync.status] || ROTULO_SYNC.local)[0] + (sync && sync.user && sync.user.email ? ` · ${sync.user.email}` : "") },
+            React.createElement(PainelSync, { sync: sync })),
+        React.createElement(Grupo, { titulo: "Vers\u00E3o e atualiza\u00E7\u00F5es", resumo: `Versão ${APP_VERSION}` },
+            React.createElement(PainelVersao, null)),
+        React.createElement(Grupo, { titulo: "Curso e cronograma", resumo: nomeDoCurso(curso) },
+            React.createElement(PainelCurso, { curso: curso, trocarCurso: trocarCurso, blocos: blocos })),
+        React.createElement(Grupo, { titulo: "Internato", resumo: cfg.internato && (cfg.internato.blocos || []).length ? `${cfg.internato.blocos.length} blocos a partir de ${fmt(cfg.internato.inicio)}` : "não configurado" },
+            React.createElement(PainelInternato, { cfg: cfg, setCfg: setCfg })),
+        React.createElement(Grupo, { titulo: "Anki", resumo: cfgCartoes(cfg).ativo ? "flashcards do app em uso" : locAnki && locAnki.ativo ? "leitura ligada" : "leitura desligada" },
+            React.createElement(PainelAnki, { cfg: cfg, setCfg: setCfg, blocos: blocos, lerAnki: lerAnki, ankiMsg: ankiMsg, locAnki: locAnki, setLocAnki: setLocAnki })),
+        React.createElement(Secao, { titulo: cfg.internato ? "Capacidade fora do internato" : "Capacidade semanal", resumo: `${cfg.pontosSemana} pontos por semana` },
             React.createElement(Faixa, { cfg: cfg, setCfg: setCfg, chave: "pontosSemana", min: "10", max: "60", passo: "1" }),
             React.createElement("div", { style: { fontSize: 13, marginTop: 6 } },
                 cfg.pontosSemana,
@@ -5467,7 +5518,7 @@ function Dados({ estado, aplicarEstado, setCfg, setBlocos, setAdiados, plano, ho
                 React.createElement("br", null),
                 cfg.internato ? "Vale para os dias fora dos blocos do internato. Dentro deles, a meta sai dos minutos de cada dia."
                     : "Uma semana típica do curso custa cerca de 10 pontos só de aulas novas.")),
-        React.createElement(Secao, { titulo: "Horizonte do planejamento" },
+        React.createElement(Secao, { titulo: "Horizonte do planejamento", resumo: `carga cheia até ${fmt(cfg.fimPrimario)}` },
             React.createElement("label", { style: rotulo }, "\u00DAltima aula do curso"),
             React.createElement("input", { style: { ...CAMPO, marginTop: 5, marginBottom: 12 }, type: "date", value: cfg.fimCronograma, onChange: (e) => setCfg({ ...cfg, fimCronograma: e.target.value }) }),
             React.createElement("label", { style: rotulo }, "Fim do planejamento em carga cheia"),
@@ -5487,7 +5538,7 @@ function Dados({ estado, aplicarEstado, setCfg, setBlocos, setAdiados, plano, ho
                     " ",
                     Math.round(cfg.pontosSemana * (1 - cfg.reducao)),
                     " pontos por semana. O m\u00EDnimo permitido \u00E9 33%."))),
-        React.createElement(Secao, { titulo: "Redistribui\u00E7\u00E3o de metas" },
+        React.createElement(Secao, { titulo: "Redistribui\u00E7\u00E3o de metas", resumo: `em ${cfg.janelaRedistribuicao} semanas · até ${cfg.maxRevisoes} revisões e ${cfg.maxBonus} bônus` },
             React.createElement(Faixa, { cfg: cfg, setCfg: setCfg, chave: "janelaRedistribuicao", min: "1", max: "6", passo: "1" }),
             React.createElement("div", { style: { fontSize: 13, marginTop: 6 } },
                 "Espalhar por ",
@@ -5513,17 +5564,17 @@ function Dados({ estado, aplicarEstado, setCfg, setBlocos, setAdiados, plano, ho
                     cfg.maxBonus,
                     " aulas b\u00F4nus por semana. Os tetos valem al\u00E9m do limite de pontos e s\u00E3o reduzidos proporcionalmente nas semanas de carga menor.")),
             React.createElement("button", { style: { ...BOTAO2, marginTop: 14, width: "100%", color: C.red, borderColor: C.red }, onClick: () => { setAdiados({}); setMsg("Contador de adiamentos zerado."); } }, "Zerar contador de adiamentos")),
-        React.createElement(Secao, { titulo: "Aulas b\u00F4nus" },
+        React.createElement(Secao, { titulo: "Aulas b\u00F4nus", resumo: cfg.incluirBaixaPrioridade ? "com as de baixa prioridade" : "só as prioritárias" },
             React.createElement(Faixa, { cfg: cfg, setCfg: setCfg, chave: "semanasAdiamentoBonus", min: "1", max: "12", passo: "1", cor: C.star }),
             React.createElement("div", { style: { fontSize: 13, marginTop: 6 } },
                 "B\u00F4nus trocada volta \u00E0 fila depois de ",
                 cfg.semanasAdiamentoBonus,
                 " semanas"),
-            React.createElement("div", { style: nota(7) }, "No come\u00E7o de cada semana o app pergunta se voc\u00EA quer trocar as b\u00F4nus sugeridas. As trocadas saem da semana e entram outras do mesmo n\u00EDvel de estrelas, enquanto houver.")),
-        React.createElement("div", { style: CARTAO },
-            React.createElement(Opcao, { marcada: cfg.incluirBaixaPrioridade, aoMudar: (v) => setCfg({ ...cfg, incluirBaixaPrioridade: v }), cor: C.card }, "Incluir b\u00F4nus de at\u00E9 uma estrela na agenda"),
-            React.createElement("div", { style: { fontSize: 12, color: C.ink2, marginTop: 10, lineHeight: 1.55 } }, "Ligado, entram no fim da fila. Desligado, ficam dispon\u00EDveis s\u00F3 na aba B\u00F4nus.")),
-        React.createElement(Secao, { titulo: "Exportar e restaurar" },
+            React.createElement("div", { style: nota(7) }, "No come\u00E7o de cada semana o app pergunta se voc\u00EA quer trocar as b\u00F4nus sugeridas. As trocadas saem da semana e entram outras do mesmo n\u00EDvel de estrelas, enquanto houver."),
+            React.createElement("div", { style: { marginTop: 14, borderTop: `1px solid ${C.line}`, paddingTop: 12 } },
+                React.createElement(Opcao, { marcada: cfg.incluirBaixaPrioridade, aoMudar: (v) => setCfg({ ...cfg, incluirBaixaPrioridade: v }), cor: C.card }, "Incluir b\u00F4nus de at\u00E9 uma estrela na agenda"),
+                React.createElement("div", { style: { fontSize: 12, color: C.ink2, marginTop: 10, lineHeight: 1.55 } }, "Ligado, entram no fim da fila. Desligado, ficam dispon\u00EDveis s\u00F3 na aba B\u00F4nus."))),
+        React.createElement(Secao, { titulo: "Exportar e restaurar", resumo: "backup, plano, hist\u00F3rico e quest\u00F5es" },
             React.createElement("div", { style: { display: "flex", gap: 7, flexWrap: "wrap" } },
                 React.createElement("button", { style: BOTAO, onClick: () => exportar("backup") }, "Backup completo"),
                 React.createElement("button", { style: BOTAO2, onClick: () => exportar("plano") }, "Plano semanal"),
@@ -5558,7 +5609,7 @@ function Dados({ estado, aplicarEstado, setCfg, setBlocos, setAdiados, plano, ho
                     }
                 } }, "Restaurar backup"),
             msg && React.createElement("div", { style: { fontSize: 12.5, color: C.acento, marginTop: 9 } }, msg)),
-        React.createElement(Secao, { titulo: "Semana atual e prova" },
+        React.createElement(Secao, { titulo: "Semana atual e prova", resumo: `semana ${cfg.semanaAtual} · ${cfg.nomeProva} em ${fmt(cfg.dataProva)}` },
             React.createElement("input", { style: CAMPO, type: "number", min: "1", max: ORDEM_SEMANAS[ORDEM_SEMANAS.length - 1] || 46, value: cfg.semanaAtual, onChange: (e) => setCfg({ ...cfg, semanaAtual: Number(e.target.value) || 1, semanaBaseSeg: sabado(hoje) }) }),
             React.createElement("div", { style: nota(7) }, "A semana avan\u00E7a sozinha todo s\u00E1bado. Ajuste aqui s\u00F3 se o curso pausar ou se voc\u00EA quiser pular."),
             React.createElement("button", { style: { ...BOTAO2, marginTop: 9, width: "100%" }, onClick: () => { setBlocos(seed(cfg, hoje)); setMsg("Estado recalculado."); } }, "Recalcular estado das semanas"),
@@ -5575,9 +5626,25 @@ const BOTAO = { background: C.acento, color: C.noite, border: "none", padding: "
 const BOTAO2 = { ...BOTAO, background: "transparent", color: C.acento, border: `1px solid ${C.acentoBorda}` };
 const nota = (mt = 7, cor = C.ink2) => ({ fontSize: 12, color: cor, marginTop: mt, lineHeight: 1.5 });
 const rotulo = { fontSize: 12.5, color: C.ink2, display: "block" };
-const Secao = ({ titulo, cor, children }) => (React.createElement(React.Fragment, null,
-    React.createElement(SecaoTitulo, { texto: titulo, cor: cor }),
-    React.createElement("div", { style: CARTAO }, children)));
+// seção da aba Dados: abre e fecha; lembra o que ficou aberto enquanto o app estiver aberto
+const GRUPOS_ABERTOS = new Set();
+function Grupo({ titulo, resumo, children }) {
+    const [aberto, setAberto] = useState(() => GRUPOS_ABERTOS.has(titulo));
+    const alternar = () => { if (aberto)
+        GRUPOS_ABERTOS.delete(titulo);
+    else
+        GRUPOS_ABERTOS.add(titulo); setAberto(!aberto); };
+    return (React.createElement("div", { style: { borderBottom: `1px solid ${C.line}` } },
+        React.createElement("button", { "data-grupo": "", "aria-expanded": aberto, onClick: alternar, style: { width: "100%", display: "flex", alignItems: "center", gap: 10,
+                justifyContent: "space-between", background: "none", border: "none", padding: "14px 2px", cursor: "pointer", color: C.ink, textAlign: "left", fontFamily: SANS } },
+            React.createElement("span", { style: { minWidth: 0 } },
+                React.createElement("span", { style: { fontFamily: SERIF, fontSize: 16, display: "block" } }, titulo),
+                resumo && React.createElement("span", { style: { fontSize: 12, color: C.ink2, display: "block", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, resumo)),
+            React.createElement("span", { "aria-hidden": "true", style: { color: C.ink2, fontSize: 18, transform: aberto ? "rotate(90deg)" : "none", transition: "transform .15s" } }, "\u203A")),
+        aberto && React.createElement("div", { style: { paddingBottom: 16 } }, children)));
+}
+const Secao = ({ titulo, resumo, children }) => React.createElement(Grupo, { titulo: titulo, resumo: resumo },
+    React.createElement("div", { style: CARTAO }, children));
 const Opcao = ({ marcada, aoMudar, cor = C.acento, children }) => (React.createElement("label", { style: { display: "flex", alignItems: "center", gap: 9, fontSize: 13, cursor: "pointer" } },
     React.createElement("input", { type: "checkbox", checked: marcada, onChange: (e) => aoMudar(e.target.checked), style: { accentColor: cor, width: 17, height: 17, flexShrink: 0 } }),
     children));
@@ -8183,11 +8250,12 @@ function PainelCartoes({ cfg, setCfg, estudar, editar }) {
         setCfg((c) => ({ ...c, cartoes: { ...cfgCartoes(c), ativo: true } })); };
     const exportar = () => baixar("cartoes-backup.json", JSON.stringify({ versao: 1, exportadoEm: hojeISO(),
         modelos: [...Cartoes.modelos.values()], notas: [...Cartoes.notas.values()], revisoes: Object.fromEntries(Cartoes.revisoes) }));
-    const botaoSecao = (k, l) => React.createElement("button", { key: k, onClick: () => setSecao(secao === k ? "" : k), style: { ...BOTAO2, padding: "7px 11px", fontSize: 12.5, ...(secao === k ? { background: C.acento, color: C.noite } : {}) } }, l);
+    const botaoSecao = (k, l, extra = {}) => React.createElement("button", { key: k, onClick: () => setSecao(secao === k ? "" : k), "aria-expanded": secao === k, style: { ...BOTAO2, padding: "7px 11px", fontSize: 12.5, ...extra, ...(secao === k ? { background: C.acento, color: C.noite } : {}) } }, l);
+    // ações menos frequentes: links com área de toque generosa
+    const linkSecao = (k, l) => React.createElement("button", { key: k, onClick: () => setSecao(secao === k ? "" : k), "aria-expanded": secao === k, style: { border: "none", background: "none", padding: "10px 6px", cursor: "pointer", fontFamily: SANS, fontSize: 12.5,
+            color: secao === k ? C.ink : C.acento, fontWeight: secao === k ? 650 : 450, textDecoration: secao === k ? "underline" : "none" } }, l);
     return (React.createElement("div", { style: { paddingTop: 14 } },
-        React.createElement(LotesClaude, { cfg: cfg, setCfg: setCfg, concluido: ativar }),
-        React.createElement(AvaliacoesClaude, { cfg: cfg }),
-        React.createElement("div", { style: CARTAO },
+        React.createElement("div", { style: { ...CARTAO, marginBottom: 10 } },
             React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "baseline" } },
                 React.createElement("span", { style: { fontFamily: SERIF, fontSize: 18 } }, "Flashcards de hoje"),
                 React.createElement("span", { style: { fontSize: 11.5, color: C.ink2 } }, r.feitosHoje ? `${r.feitosHoje} respostas hoje` : "")),
@@ -8203,12 +8271,13 @@ function PainelCartoes({ cfg, setCfg, estudar, editar }) {
                         "~",
                         fmtMin(Math.round((r.vencidos + r.novosHoje * 3) * seg / 60)))),
                 React.createElement("button", { disabled: !total, style: { ...BOTAO, width: "100%", marginTop: 10, padding: 12, opacity: total ? 1 : 0.5 }, onClick: () => estudar(null, "Todos os baralhos") }, total ? "Estudar" : "Nada para hoje")),
-            React.createElement("div", { style: { display: "flex", gap: 7, marginTop: 10, flexWrap: "wrap" } },
-                React.createElement("button", { style: { ...BOTAO2, padding: "7px 11px", fontSize: 12.5 }, onClick: () => editar(null) }, "Novo cart\u00E3o"),
-                botaoSecao("buscar", "Buscar e editar"),
-                botaoSecao("anki", "Importar do Anki"),
-                botaoSecao("texto", "Importar texto"),
-                botaoSecao("ajustes", "Ajustes")),
+            React.createElement("div", { style: { display: "flex", gap: 8, marginTop: 10 } },
+                React.createElement("button", { style: { ...BOTAO2, flex: 1, padding: "10px 8px", fontSize: 13 }, onClick: () => editar(null) }, "Novo cart\u00E3o"),
+                botaoSecao("buscar", "Buscar e editar", { flex: 1, padding: "10px 8px", fontSize: 13 })),
+            React.createElement("div", { style: { display: "flex", justifyContent: "space-between", marginTop: 6 } },
+                linkSecao("anki", "Importar do Anki"),
+                linkSecao("texto", "Importar texto"),
+                linkSecao("ajustes", "Ajustes")),
             !cfgCartoes(cfg).ativo && r.total > 0 && React.createElement("div", { style: { ...nota(10), color: C.amber } }, "As revis\u00F5es do plano ainda s\u00E3o conferidas pelo Anki. Para usar os cart\u00F5es daqui: Ajustes \u203A \u201CUsar os flashcards do app\u201D.")),
         secao && React.createElement("div", { style: { ...CARTAO, marginTop: 10 } },
             secao === "buscar" && React.createElement(Navegador, { editar: editar }),
@@ -8234,6 +8303,9 @@ function PainelCartoes({ cfg, setCfg, estudar, editar }) {
                         } })),
                 msgBackup && React.createElement("div", { style: { ...nota(8), color: /Não foi/.test(msgBackup) ? C.red : C.acento } }, msgBackup),
                 React.createElement("div", { style: nota(6) }, "Restaurar soma ao que j\u00E1 existe: nenhuma nota mais recente nem resposta \u00E9 apagada. As imagens n\u00E3o v\u00E3o no arquivo; v\u00EAm da nuvem."))),
+        React.createElement("div", { style: { marginTop: 10 } },
+            React.createElement(LotesClaude, { cfg: cfg, setCfg: setCfg, concluido: ativar }),
+            React.createElement(AvaliacoesClaude, { cfg: cfg })),
         r.total > 0 && React.createElement("div", { style: { ...CARTAO, marginTop: 10 } },
             React.createElement("div", { style: { display: "flex", fontSize: 11.5, color: C.ink2, paddingBottom: 4 } },
                 React.createElement("span", { style: { flex: 1 } }, "Baralhos"),

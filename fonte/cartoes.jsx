@@ -1985,13 +1985,15 @@ function PainelCartoes({ cfg, setCfg, estudar, editar }) {
   const ativar = () => { if (!cfgCartoes(cfg).ativo) setCfg((c) => ({ ...c, cartoes: { ...cfgCartoes(c), ativo: true } })); };
   const exportar = () => baixar("cartoes-backup.json", JSON.stringify({ versao: 1, exportadoEm: hojeISO(),
     modelos: [...Cartoes.modelos.values()], notas: [...Cartoes.notas.values()], revisoes: Object.fromEntries(Cartoes.revisoes) }));
-  const botaoSecao = (k, l) => <button key={k} onClick={() => setSecao(secao === k ? "" : k)}
-    style={{ ...BOTAO2, padding: "7px 11px", fontSize: 12.5, ...(secao === k ? { background: C.acento, color: C.noite } : {}) }}>{l}</button>;
+  const botaoSecao = (k, l, extra = {}) => <button key={k} onClick={() => setSecao(secao === k ? "" : k)} aria-expanded={secao === k}
+    style={{ ...BOTAO2, padding: "7px 11px", fontSize: 12.5, ...extra, ...(secao === k ? { background: C.acento, color: C.noite } : {}) }}>{l}</button>;
+  // ações menos frequentes: links com área de toque generosa
+  const linkSecao = (k, l) => <button key={k} onClick={() => setSecao(secao === k ? "" : k)} aria-expanded={secao === k}
+    style={{ border: "none", background: "none", padding: "10px 6px", cursor: "pointer", fontFamily: SANS, fontSize: 12.5,
+      color: secao === k ? C.ink : C.acento, fontWeight: secao === k ? 650 : 450, textDecoration: secao === k ? "underline" : "none" }}>{l}</button>;
   return (
     <div style={{ paddingTop: 14 }}>
-      <LotesClaude cfg={cfg} setCfg={setCfg} concluido={ativar} />
-      <AvaliacoesClaude cfg={cfg} />
-      <div style={CARTAO}>
+      <div style={{ ...CARTAO, marginBottom: 10 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
           <span style={{ fontFamily: SERIF, fontSize: 18 }}>Flashcards de hoje</span>
           <span style={{ fontSize: 11.5, color: C.ink2 }}>{r.feitosHoje ? `${r.feitosHoje} respostas hoje` : ""}</span>
@@ -2005,9 +2007,12 @@ function PainelCartoes({ cfg, setCfg, estudar, editar }) {
           <button disabled={!total} style={{ ...BOTAO, width: "100%", marginTop: 10, padding: 12, opacity: total ? 1 : 0.5 }}
             onClick={() => estudar(null, "Todos os baralhos")}>{total ? "Estudar" : "Nada para hoje"}</button>
         </>}
-        <div style={{ display: "flex", gap: 7, marginTop: 10, flexWrap: "wrap" }}>
-          <button style={{ ...BOTAO2, padding: "7px 11px", fontSize: 12.5 }} onClick={() => editar(null)}>Novo cartão</button>
-          {botaoSecao("buscar", "Buscar e editar")}{botaoSecao("anki", "Importar do Anki")}{botaoSecao("texto", "Importar texto")}{botaoSecao("ajustes", "Ajustes")}
+        <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+          <button style={{ ...BOTAO2, flex: 1, padding: "10px 8px", fontSize: 13 }} onClick={() => editar(null)}>Novo cartão</button>
+          {botaoSecao("buscar", "Buscar e editar", { flex: 1, padding: "10px 8px", fontSize: 13 })}
+        </div>
+        <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6 }}>
+          {linkSecao("anki", "Importar do Anki")}{linkSecao("texto", "Importar texto")}{linkSecao("ajustes", "Ajustes")}
         </div>
         {!cfgCartoes(cfg).ativo && r.total > 0 && <div style={{ ...nota(10), color: C.amber }}>As revisões do plano ainda são conferidas pelo Anki.
           Para usar os cartões daqui: Ajustes › “Usar os flashcards do app”.</div>}
@@ -2034,6 +2039,10 @@ function PainelCartoes({ cfg, setCfg, estudar, editar }) {
             vêm da nuvem.</div>
         </>}
       </div>}
+      <div style={{ marginTop: 10 }}>
+        <LotesClaude cfg={cfg} setCfg={setCfg} concluido={ativar} />
+        <AvaliacoesClaude cfg={cfg} />
+      </div>
       {r.total > 0 && <div style={{ ...CARTAO, marginTop: 10 }}>
         <div style={{ display: "flex", fontSize: 11.5, color: C.ink2, paddingBottom: 4 }}>
           <span style={{ flex: 1 }}>Baralhos</span><span style={{ minWidth: 34, textAlign: "right" }}>rev.</span><span style={{ minWidth: 34, textAlign: "right" }}>novos</span></div>
