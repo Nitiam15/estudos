@@ -1617,7 +1617,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 
 "use strict";
 const { useState, useEffect, useMemo, useCallback, useRef } = React;
-const APP_VERSION = "2.5.0";
+const APP_VERSION = "2.6.0";
 /* ============================================================
    PLANEJAMENTO DE ESTUDOS — provas de residência (Unifesp e USP-SP)
    Cronograma padrão: MEDPlanner | MEDCURSO 2026 (Notion); outro curso entra pelo importador
@@ -3267,6 +3267,18 @@ const mesmo = (a, b) => {
 };
 // Pontuação = fração do nome do baralho coberta pela aula, com peso maior para palavras raras
 // (palavras que aparecem em muitas aulas, como "clínica" ou "câncer", pesam pouco).
+// Associação completada com os baralhos do app (lotes novos): cada aula mantém tudo o que já tinha (baralho que não
+// existe aqui só não conta cartões, e volta a valer se a leitura do Anki for religada) e ganha os que a associação
+// automática encontra entre os baralhos atuais
+function remapearBaralhos(mapa, blocos, baralhos) {
+    const auto = associarAutomatico(blocos, baralhos), out = {};
+    blocos.forEach((b) => {
+        const l = [...new Set([...(mapa[b.id] || []), ...(auto[b.id] || [])])];
+        if (l.length)
+            out[b.id] = l;
+    });
+    return out;
+}
 function associarAutomatico(blocos, baralhos) {
     const textos = blocos.map((b) => {
         const t = [...new Set([...tokens(b.tema), ...tokens(TITULO_ORIGINAL[b.tema] || "")])];
@@ -3730,6 +3742,19 @@ function App() {
     const assinaturaBaralhos = useMemo(() => (cartoesAtivos
         ? [...new Set([...Cartoes.notas.values()].filter((n) => !n.apagada).map((n) => n.baralho))].sort().join("\n") : ""), [cartoesAtivos, vCartoes]);
     const baralhosApp = useMemo(() => (assinaturaBaralhos ? assinaturaBaralhos.split("\n") : []), [assinaturaBaralhos]);
+    // baralhos novos dos lotes do Claude: associação automática às aulas, uma vez para cada conjunto de baralhos (vale também
+    // para lotes importados antes da 2.6 e para quem não tinha cards antigos no app); só acrescenta, nunca tira
+    useEffect(() => {
+        if (!pronto || !nuvemPronta || !cartoesAtivos)
+            return;
+        const decks = [...new Set([...Cartoes.notas.values()].filter((n) => !n.apagada && String(n.origem || "").startsWith("lote:")).map((n) => n.baralho))].sort();
+        if (!decks.length)
+            return;
+        const assin = fnv(decks.join("\n")).toString(36);
+        if (cfgCartoes(cfg).lotesAssociados === assin)
+            return;
+        setCfg((c) => ({ ...c, ankiMapa: remapearBaralhos(c.ankiMapa || {}, blocos, baralhosDoApp()), cartoes: { ...cfgCartoes(c), lotesAssociados: assin } }));
+    }, [pronto, nuvemPronta, cartoesAtivos, assinaturaBaralhos]);
     const mapaEfetivo = useMemo(() => {
         const m = cfg.ankiMapa || {};
         if (!cartoesAtivos || Object.values(m).some((l) => (l || []).length))
@@ -4296,7 +4321,7 @@ function App() {
         React.createElement("div", { style: { padding: "0 14px calc(150px + env(safe-area-inset-bottom))" } },
             aba === "semana" && React.createElement(Semana, { plano: plano, cfg: cfg, registro: registro, segAtual: segAtual, concluir: concluir, desfazer: desfazer, anki: ankiEfetivo, trocarBonus: trocarBonus, manterBonus: marcarPerguntado, bonusAdiado: bonusAdiado, abrirManter: regAtual ? () => setManterAberto(true) : null, dias: dias, hoje: hoje, questoes: questoes, registrarQuestoes: registrarQuestoes, irParaEscala: () => setAba("plano"), flash: cartoesAtivos ? { estudar: () => estudar(null, "Todos os baralhos") } : null, leitorAnki: !cartoesAtivos && locAnki.ativo ? { fonte: fonteAnki(locAnki), msg: ankiMsg, ler: lerAnki, dono: (outroLeitor(cfg) || {}).nome } : null }),
             aba === "plano" && React.createElement(PlanoSemanal, { plano: plano, segAtual: segAtual, cfg: cfg, escala: escala, hoje: hoje, marcarDia: marcarDia, confirmarMes: confirmarMes, irParaDados: () => setAba("dados") }),
-            aba === "cartoes" && React.createElement(PainelCartoes, { cfg: cfg, setCfg: setCfg, estudar: estudar, editar: (n) => setEditando(n) }),
+            aba === "cartoes" && React.createElement(PainelCartoes, { cfg: cfg, setCfg: setCfg, estudar: estudar, editar: (n) => setEditando(n), blocos: blocos }),
             React.createElement(AvaliacoesAuto, { cfg: cfg }),
             aba === "bonus" && React.createElement(Bonus, { bonus: bonus, cfg: cfg, setCfg: setCfg, toggle: (id) => setBonus((bs) => bs.map((x) => x.id === id ? { ...x, feito: !x.feito } : x)) }),
             aba === "mapa" && React.createElement(Mapa, { blocos: blocos, recuar: recuar, avancar: avancar, cfg: cfg, adiados: adiados, questoes: questoes, registrarQuestoes: registrarQuestoes }),
@@ -6433,6 +6458,32 @@ const Cartoes = {
             novo.base = baseOculta(n, this.modelos.get(n.modelo), ocultar);
         await this.salvarNotas([novo]);
     },
+    // Cards antigos: os importados do Anki ou de texto, de antes dos lotes do Claude. Os criados no app nunca entram.
+    antigos() { return [...this.notas.values()].filter((n) => !n.apagada && n.origem !== "app" && !String(n.origem || "").startsWith("lote:")); },
+    // Retirar = apagar sem perder nada: a nota e as respostas continuam guardadas, marcadas com a hora da retirada,
+    // e "restaurar" desfaz (em qualquer aparelho, porque a marca sincroniza com a nota)
+    async retirarAntigos(lista, progresso = (_m) => { }) {
+        const em = Date.now(), notas = lista.map((n) => ({ ...n, apagada: true, retirada: em }));
+        for (let i = 0; i < notas.length; i += 500) {
+            progresso(`Retirando ${Math.min(i + 500, notas.length)} de ${notas.length}…`);
+            await this.salvarNotas(notas.slice(i, i + 500), true, false);
+        }
+        this._emit();
+        return { em, n: notas.length };
+    },
+    retiradas() {
+        const g = new Map();
+        this.notas.forEach((n) => { if (n.apagada && n.retirada)
+            g.set(n.retirada, (g.get(n.retirada) || 0) + 1); });
+        return [...g].sort((a, b) => b[0] - a[0]);
+    },
+    async restaurarRetirados(em) {
+        const notas = [...this.notas.values()].filter((n) => n.apagada && n.retirada === em).map((n) => { const x = { ...n, apagada: false }; delete x.retirada; return x; });
+        for (let i = 0; i < notas.length; i += 500)
+            await this.salvarNotas(notas.slice(i, i + 500), true, false);
+        this._emit();
+        return notas.length;
+    },
     async guardarMidia(nome, blob, sincronizar = true) {
         await BancoCartoes.gravar("midia", [[nome, { tipo: blob.type || tipoPeloNome(nome), blob, tam: blob.size }]]);
         if (this.urls.has(nome)) {
@@ -8144,10 +8195,23 @@ function AvaliacoesClaude({ cfg }) {
                     n.feedback.enviadoEm ? " · enviada" : "")),
             React.createElement("button", { style: { border: "none", background: "none", color: C.ink2, fontSize: 12, cursor: "pointer", fontFamily: SANS }, onClick: () => desfazer(n), "aria-label": "Desfazer avalia\u00E7\u00E3o" }, "desfazer")))))));
 }
+// arquivo de "Exportar cartões" (restaurável em Ajustes)
+const exportarCartoes = (nome = "cartoes-backup.json") => baixar(nome, JSON.stringify({ versao: 1, exportadoEm: hojeISO(),
+    modelos: [...Cartoes.modelos.values()], notas: [...Cartoes.notas.values()], revisoes: Object.fromEntries(Cartoes.revisoes) }));
+// baralhos dos cartões do app, para a associação aula → baralho
+const baralhosDoApp = () => [...new Set([...Cartoes.notas.values()].filter((n) => !n.apagada).map((n) => n.baralho).filter(Boolean))];
+// cards antigos agrupados pelo baralho principal (o primeiro nível), do maior para o menor
+const gruposAntigos = (lista) => {
+    const g = new Map();
+    lista.forEach((n) => { const k = String(n.baralho || "Sem baralho").split("::")[0] || "Sem baralho"; g.set(k, (g.get(k) || 0) + 1); });
+    return [...g].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "pt-BR"));
+};
 // lotes do Claude pendentes (nada aparece sem a chave ou sem lote novo)
-function LotesClaude({ cfg, setCfg, concluido }) {
+function LotesClaude({ cfg, setCfg, concluido, blocos = [] }) {
+    useCartoes();
     const cc = cfgCartoes(cfg), chave = cc.chaveLotes || "";
     const [lista, setLista] = useState(null), [msg, setMsg] = useState(""), [erro, setErro] = useState(""), [ocupado, setOcupado] = useState(false);
+    const [fora, setFora] = useState(() => new Set()); // grupos de cards antigos que ficam (desmarcados)
     useEffect(() => {
         if (!chave || !navigator.onLine)
             return;
@@ -8162,9 +8226,26 @@ function LotesClaude({ cfg, setCfg, concluido }) {
     if (!chave)
         return null;
     const pend = lista ? Lotes.pendentes(lista, cc.lotes) : [];
-    if (!erro && !pend.length && !msg)
+    const antigos = Cartoes.pronto ? Cartoes.antigos() : [], grupos = gruposAntigos(antigos);
+    const temLotes = Object.keys(cc.lotes || {}).length > 0 || pend.length > 0;
+    // a pergunta sai depois de respondida (retirar ou manter); volta por Ajustes › Rever os cards antigos
+    const mostrarAntigos = temLotes && antigos.length > 0 && !cc.antigosDecididos;
+    if (!erro && !pend.length && !msg && !mostrarAntigos)
         return null;
-    const importar = async (alvo) => {
+    const escolhidos = antigos.filter((n) => !fora.has(String(n.baralho || "Sem baralho").split("::")[0] || "Sem baralho"));
+    // depois de importar ou retirar: os flashcards do app passam a valer no plano e cada aula aponta para os baralhos que existem aqui
+    const refazerAssociacao = (decidiu) => setCfg((c) => ({ ...c, cartoes: { ...cfgCartoes(c), ativo: true, ...(decidiu ? { antigosDecididos: true } : {}) },
+        ankiMapa: remapearBaralhos(c.ankiMapa || {}, blocos, baralhosDoApp()) }));
+    const retirar = async () => {
+        // relido na hora: uma nota que a importação acabou de transformar em cartão de lote (mesmo id) não é mais antiga
+        const ids = new Set(escolhidos.map((n) => n.id)), alvo = Cartoes.antigos().filter((n) => ids.has(n.id));
+        if (!alvo.length)
+            return "";
+        exportarCartoes("cartoes-antes-de-retirar-os-antigos.json");
+        const r = await Cartoes.retirarAntigos(alvo, setMsg);
+        return ` ${r.n} cards antigos retirados (backup baixado; dá para desfazer em Cartões › Ajustes).`;
+    };
+    const importar = async (alvo, substituir = false) => {
         setOcupado(true);
         setErro("");
         let tot = { notas: 0, novas: 0, atualizadas: 0, removidas: 0, imagens: 0, editadas: 0, corrigidas: 0, apagadasVoce: 0 };
@@ -8174,10 +8255,12 @@ function LotesClaude({ cfg, setCfg, concluido }) {
                 Object.keys(tot).forEach((k) => { tot[k] += r[k]; });
                 setCfg((c) => { const x = cfgCartoes(c); return { ...c, cartoes: { ...x, lotes: { ...(x.lotes || {}), [l.id]: l.hash } } }; });
             }
+            const ret = substituir ? await retirar() : "";
+            refazerAssociacao(substituir);
             setMsg(`Importado: ${tot.notas} notas (${tot.novas} novas, ${tot.atualizadas} atualizadas${tot.removidas ? `, ${tot.removidas} retiradas` : ""}), ${tot.imagens} imagens.`
                 + (tot.editadas ? ` ${tot.editadas} editados por você mantidos (a versão nova do Claude fica no editor).` : "")
                 + (tot.corrigidas ? ` ${tot.corrigidas} que você marcou como mal feitos voltaram corrigidos.` : "")
-                + (tot.apagadasVoce ? ` ${tot.apagadasVoce} apagados por você continuam fora.` : ""));
+                + (tot.apagadasVoce ? ` ${tot.apagadasVoce} apagados por você continuam fora.` : "") + ret);
             concluido && concluido();
         }
         catch (e) {
@@ -8198,10 +8281,42 @@ function LotesClaude({ cfg, setCfg, concluido }) {
                     l.tamanho ? ` · ${fmtTam(l.tamanho)}` : "",
                     (cc.lotes || {})[l.id] ? " · versão corrigida" : "")),
             React.createElement("button", { disabled: ocupado, style: { ...BOTAO2, padding: "6px 11px", fontSize: 12.5 }, onClick: () => importar([l]) }, "Importar")))),
-        pend.length > 1 && React.createElement("button", { disabled: ocupado, style: { ...BOTAO, width: "100%", marginTop: 10 }, onClick: () => importar(pend) },
-            "Importar todos (",
-            pend.length,
-            ")"),
+        mostrarAntigos && React.createElement("div", { style: { marginTop: pend.length ? 14 : 8, paddingTop: pend.length ? 12 : 0, borderTop: pend.length ? `1px solid ${C.line}` : "none" } },
+            React.createElement("div", { style: { fontSize: 13.5, fontWeight: 600 } }, "Cards antigos"),
+            React.createElement("div", { style: nota(3) },
+                antigos.length,
+                " cards vieram do Anki ou de texto importado, de antes dos lotes. Os marcados saem do estudo",
+                pend.length ? " ao importar" : "",
+                "; os criados por voc\u00EA no app ficam."),
+            grupos.map(([g, n]) => (React.createElement("label", { key: g, style: { display: "flex", alignItems: "center", gap: 9, fontSize: 13, marginTop: 7, cursor: "pointer" } },
+                React.createElement("input", { type: "checkbox", checked: !fora.has(g), "aria-label": `Retirar ${g}`, onChange: () => setFora((f) => { const x = new Set(f); if (x.has(g))
+                        x.delete(g);
+                    else
+                        x.add(g); return x; }) }),
+                React.createElement("span", { style: { flex: 1 } }, g),
+                React.createElement("span", { style: { color: C.ink2, fontSize: 12 } }, n)))),
+            React.createElement("div", { style: nota(6) }, "Antes de retirar, o app baixa um backup dos cart\u00F5es. As respostas ficam guardadas e d\u00E1 para desfazer em Ajustes."),
+            !pend.length && React.createElement("button", { disabled: ocupado || !escolhidos.length, style: { ...BOTAO2, width: "100%", marginTop: 10 }, onClick: async () => {
+                    setOcupado(true);
+                    setErro("");
+                    try {
+                        const ret = await retirar();
+                        refazerAssociacao(true);
+                        setMsg(ret.trim());
+                    }
+                    catch (e) {
+                        setErro(e.message || String(e));
+                        setMsg("");
+                    }
+                    setOcupado(false);
+                } },
+                "Retirar ",
+                escolhidos.length,
+                " cards antigos"),
+            React.createElement("button", { disabled: ocupado, style: { border: "none", background: "none", color: C.ink2, fontSize: 12.5, cursor: "pointer", padding: "10px 0 0", fontFamily: SANS }, onClick: () => setCfg((c) => ({ ...c, cartoes: { ...cfgCartoes(c), antigosDecididos: true } })) }, "Manter todos e n\u00E3o perguntar de novo")),
+        pend.length > 0 && React.createElement("button", { disabled: ocupado, style: { ...BOTAO, width: "100%", marginTop: 12 }, onClick: () => importar(pend, mostrarAntigos && escolhidos.length > 0) },
+            pend.length > 1 ? `Importar todos (${pend.length})` : "Importar",
+            mostrarAntigos && escolhidos.length ? " e retirar os antigos" : ""),
         msg && React.createElement("div", { style: { ...nota(8), color: C.acento } }, msg),
         erro && React.createElement("div", { style: { ...nota(8), color: C.red } }, erro)));
 }
@@ -8229,9 +8344,32 @@ function AjustesCartoes({ cfg, setCfg }) {
             "). Como no Anki, a data de cada revis\u00E3o varia alguns dias (at\u00E9 \u00B115%); aqui a varia\u00E7\u00E3o favorece os dias com mais tempo de estudo pela escala, e dias \u201Csem estudo\u201D n\u00E3o recebem revis\u00F5es."),
         React.createElement("label", { style: { ...rotulo, marginTop: 12 } }, "Chave dos lotes do Claude"),
         React.createElement("input", { "aria-label": "Chave dos lotes do Claude", style: { ...CAMPO, marginTop: 5, fontFamily: "monospace" }, value: cc.chaveLotes || "", placeholder: "cole a chave (ou abra o link que o Claude mandou)", autoComplete: "off", spellCheck: false, onChange: (e) => mudar({ chaveLotes: e.target.value.trim() }) }),
-        React.createElement("div", { style: nota(4) }, "Com a chave, os lotes de cart\u00F5es aprovados na conversa de flashcards aparecem no alto desta aba para importar. Vale para todos os aparelhos da conta.")));
+        React.createElement("div", { style: nota(4) }, "Com a chave, os lotes de cart\u00F5es aprovados na conversa de flashcards aparecem no alto desta aba para importar. Vale para todos os aparelhos da conta."),
+        React.createElement(Retirados, { cfg: cfg, setCfg: setCfg })));
 }
-function PainelCartoes({ cfg, setCfg, estudar, editar }) {
+// cards antigos retirados ao importar os lotes: dá para trazer de volta (as respostas continuam guardadas)
+function Retirados({ cfg, setCfg }) {
+    useCartoes();
+    const [msg, setMsg] = useState("");
+    const grupos = Cartoes.retiradas(), decididos = cfgCartoes(cfg).antigosDecididos, antigos = decididos && Cartoes.pronto ? Cartoes.antigos().length : 0;
+    if (!grupos.length && !msg && !antigos)
+        return null;
+    return (React.createElement(React.Fragment, null,
+        React.createElement("label", { style: { ...rotulo, marginTop: 14 } }, "Cards antigos"),
+        antigos > 0 && React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10, marginTop: 6, fontSize: 13 } },
+            React.createElement("span", { style: { flex: 1 } },
+                antigos,
+                " ainda no estudo"),
+            React.createElement("button", { style: { ...BOTAO2, padding: "6px 11px", fontSize: 12.5 }, onClick: () => setCfg((c) => ({ ...c, cartoes: { ...cfgCartoes(c), antigosDecididos: false } })) }, "Rever")),
+        grupos.map(([em, n]) => (React.createElement("div", { key: em, style: { display: "flex", alignItems: "center", gap: 10, marginTop: 6, fontSize: 13 } },
+            React.createElement("span", { style: { flex: 1 } },
+                n,
+                " cards retirados \u00B7 ",
+                new Date(em).toLocaleDateString("pt-BR")),
+            React.createElement("button", { style: { ...BOTAO2, padding: "6px 11px", fontSize: 12.5 }, onClick: async () => { const k = await Cartoes.restaurarRetirados(em); setMsg(`${k} cards antigos voltaram ao estudo.`); } }, "Restaurar")))),
+        msg && React.createElement("div", { style: { ...nota(6), color: C.acento } }, msg)));
+}
+function PainelCartoes({ cfg, setCfg, estudar, editar, blocos }) {
     const v = useCartoes();
     const [secao, setSecao] = useState(""), [abertos, setAbertos] = useState(() => new Set()), [st, setSt] = useState(CartoesSync.status);
     const [msgBackup, setMsgBackup] = useState(""), arqBackup = useRef(null);
@@ -8248,8 +8386,7 @@ function PainelCartoes({ cfg, setCfg, estudar, editar }) {
         s.add(n); return s; });
     const ativar = () => { if (!cfgCartoes(cfg).ativo)
         setCfg((c) => ({ ...c, cartoes: { ...cfgCartoes(c), ativo: true } })); };
-    const exportar = () => baixar("cartoes-backup.json", JSON.stringify({ versao: 1, exportadoEm: hojeISO(),
-        modelos: [...Cartoes.modelos.values()], notas: [...Cartoes.notas.values()], revisoes: Object.fromEntries(Cartoes.revisoes) }));
+    const exportar = () => exportarCartoes();
     const botaoSecao = (k, l, extra = {}) => React.createElement("button", { key: k, onClick: () => setSecao(secao === k ? "" : k), "aria-expanded": secao === k, style: { ...BOTAO2, padding: "7px 11px", fontSize: 12.5, ...extra, ...(secao === k ? { background: C.acento, color: C.noite } : {}) } }, l);
     // ações menos frequentes: links com área de toque generosa
     const linkSecao = (k, l) => React.createElement("button", { key: k, onClick: () => setSecao(secao === k ? "" : k), "aria-expanded": secao === k, style: { border: "none", background: "none", padding: "10px 6px", cursor: "pointer", fontFamily: SANS, fontSize: 12.5,
@@ -8304,7 +8441,7 @@ function PainelCartoes({ cfg, setCfg, estudar, editar }) {
                 msgBackup && React.createElement("div", { style: { ...nota(8), color: /Não foi/.test(msgBackup) ? C.red : C.acento } }, msgBackup),
                 React.createElement("div", { style: nota(6) }, "Restaurar soma ao que j\u00E1 existe: nenhuma nota mais recente nem resposta \u00E9 apagada. As imagens n\u00E3o v\u00E3o no arquivo; v\u00EAm da nuvem."))),
         React.createElement("div", { style: { marginTop: 10 } },
-            React.createElement(LotesClaude, { cfg: cfg, setCfg: setCfg, concluido: ativar }),
+            React.createElement(LotesClaude, { cfg: cfg, setCfg: setCfg, concluido: ativar, blocos: blocos }),
             React.createElement(AvaliacoesClaude, { cfg: cfg })),
         r.total > 0 && React.createElement("div", { style: { ...CARTAO, marginTop: 10 } },
             React.createElement("div", { style: { display: "flex", fontSize: 11.5, color: C.ink2, paddingBottom: 4 } },

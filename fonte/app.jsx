@@ -1,5 +1,5 @@
 const { useState, useEffect, useMemo, useCallback, useRef } = React;
-const APP_VERSION = "2.5.0";
+const APP_VERSION = "2.6.0";
 
 /* ============================================================
    PLANEJAMENTO DE ESTUDOS — provas de residência (Unifesp e USP-SP)
@@ -1331,6 +1331,17 @@ const mesmo = (a, b) => {
 };
 // Pontuação = fração do nome do baralho coberta pela aula, com peso maior para palavras raras
 // (palavras que aparecem em muitas aulas, como "clínica" ou "câncer", pesam pouco).
+// Associação completada com os baralhos do app (lotes novos): cada aula mantém tudo o que já tinha (baralho que não
+// existe aqui só não conta cartões, e volta a valer se a leitura do Anki for religada) e ganha os que a associação
+// automática encontra entre os baralhos atuais
+function remapearBaralhos(mapa, blocos, baralhos) {
+  const auto = associarAutomatico(blocos, baralhos), out = {};
+  blocos.forEach((b) => {
+    const l = [...new Set([...(mapa[b.id] || []), ...(auto[b.id] || [])])];
+    if (l.length) out[b.id] = l;
+  });
+  return out;
+}
 function associarAutomatico(blocos, baralhos) {
   const textos = blocos.map((b) => {
     const t = [...new Set([...tokens(b.tema), ...tokens(TITULO_ORIGINAL[b.tema] || "")])];
@@ -1669,6 +1680,16 @@ function App() {
   const assinaturaBaralhos = useMemo(() => (cartoesAtivos
     ? [...new Set([...Cartoes.notas.values()].filter((n) => !n.apagada).map((n) => n.baralho))].sort().join("\n") : ""), [cartoesAtivos, vCartoes]);
   const baralhosApp = useMemo(() => (assinaturaBaralhos ? assinaturaBaralhos.split("\n") : []), [assinaturaBaralhos]);
+  // baralhos novos dos lotes do Claude: associação automática às aulas, uma vez para cada conjunto de baralhos (vale também
+  // para lotes importados antes da 2.6 e para quem não tinha cards antigos no app); só acrescenta, nunca tira
+  useEffect(() => {
+    if (!pronto || !nuvemPronta || !cartoesAtivos) return;
+    const decks = [...new Set([...Cartoes.notas.values()].filter((n) => !n.apagada && String(n.origem || "").startsWith("lote:")).map((n) => n.baralho))].sort();
+    if (!decks.length) return;
+    const assin = fnv(decks.join("\n")).toString(36);
+    if (cfgCartoes(cfg).lotesAssociados === assin) return;
+    setCfg((c) => ({ ...c, ankiMapa: remapearBaralhos(c.ankiMapa || {}, blocos, baralhosDoApp()), cartoes: { ...cfgCartoes(c), lotesAssociados: assin } }));
+  }, [pronto, nuvemPronta, cartoesAtivos, assinaturaBaralhos]);
   const mapaEfetivo = useMemo(() => {
     const m = cfg.ankiMapa || {};
     if (!cartoesAtivos || Object.values(m).some((l) => (l || []).length)) return m;
@@ -2103,7 +2124,7 @@ function App() {
           leitorAnki={!cartoesAtivos && locAnki.ativo ? { fonte: fonteAnki(locAnki), msg: ankiMsg, ler: lerAnki, dono: (outroLeitor(cfg) || {}).nome } : null} />}
         {aba === "plano" && <PlanoSemanal plano={plano} segAtual={segAtual} cfg={cfg} escala={escala} hoje={hoje}
           marcarDia={marcarDia} confirmarMes={confirmarMes} irParaDados={() => setAba("dados")} />}
-        {aba === "cartoes" && <PainelCartoes cfg={cfg} setCfg={setCfg} estudar={estudar} editar={(n) => setEditando(n)} />}
+        {aba === "cartoes" && <PainelCartoes cfg={cfg} setCfg={setCfg} estudar={estudar} editar={(n) => setEditando(n)} blocos={blocos} />}
         <AvaliacoesAuto cfg={cfg} />
         {aba === "bonus" && <Bonus bonus={bonus} cfg={cfg} setCfg={setCfg}
           toggle={(id) => setBonus((bs) => bs.map((x) => x.id === id ? { ...x, feito: !x.feito } : x))} />}

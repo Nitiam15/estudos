@@ -230,6 +230,12 @@ A aba **Cartões** guarda e agenda os flashcards no próprio app, sem depender d
   Desde a 2.4, os cartões dos lotes têm o campo **Minhas anotações**, que um reenvio nunca troca. Frente e verso
   editados no app ficam como você deixou (o editor mostra a versão nova do Claude e oferece **Usar a versão nova**);
   cartão apagado por você não volta; e cartão que saiu do lote só é apagado se você não mexeu nele.
+- **Cards antigos (2.6)**: com lotes no app, o painel dos lotes lista os cards que vieram do Anki ou de texto importado,
+  agrupados pelo baralho principal (os criados no app nunca entram). Os marcados saem do estudo ao tocar em
+  **Importar todos … e retirar os antigos** (ou **Retirar**, se os lotes já foram importados). Antes, o app baixa um
+  backup dos cartões; as respostas continuam guardadas e **Cartões › Ajustes › Cards antigos › Restaurar** desfaz.
+  **Manter todos** encerra a pergunta (**Rever**, em Ajustes, reabre). Os baralhos dos lotes são associados sozinhos
+  às aulas do plano, sem tirar associações que já existiam.
 - **Avaliar cartões**: na revisão, depois de mostrar a resposta, **👍 bem feito** e **👎 mal feito** ficam sempre à
   mão (são opcionais). No 👎 dá para marcar motivos, escrever um comentário e não mostrar mais o cartão (ele volta
   sozinho se o Claude mandar uma versão corrigida). Em Cartões › **Avaliações para o Claude** fica o relatório

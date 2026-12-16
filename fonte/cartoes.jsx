@@ -558,6 +558,30 @@ const Cartoes = {
     if (ocultar !== undefined) novo.base = baseOculta(n, this.modelos.get(n.modelo), ocultar);
     await this.salvarNotas([novo]);
   },
+  // Cards antigos: os importados do Anki ou de texto, de antes dos lotes do Claude. Os criados no app nunca entram.
+  antigos() { return [...this.notas.values()].filter((n) => !n.apagada && n.origem !== "app" && !String(n.origem || "").startsWith("lote:")); },
+  // Retirar = apagar sem perder nada: a nota e as respostas continuam guardadas, marcadas com a hora da retirada,
+  // e "restaurar" desfaz (em qualquer aparelho, porque a marca sincroniza com a nota)
+  async retirarAntigos(lista, progresso = (_m) => {}) {
+    const em = Date.now(), notas = lista.map((n) => ({ ...n, apagada: true, retirada: em }));
+    for (let i = 0; i < notas.length; i += 500) {
+      progresso(`Retirando ${Math.min(i + 500, notas.length)} de ${notas.length}…`);
+      await this.salvarNotas(notas.slice(i, i + 500), true, false);
+    }
+    this._emit();
+    return { em, n: notas.length };
+  },
+  retiradas() {
+    const g = new Map();
+    this.notas.forEach((n) => { if (n.apagada && n.retirada) g.set(n.retirada, (g.get(n.retirada) || 0) + 1); });
+    return [...g].sort((a, b) => b[0] - a[0]);
+  },
+  async restaurarRetirados(em) {
+    const notas = [...this.notas.values()].filter((n) => n.apagada && n.retirada === em).map((n) => { const x = { ...n, apagada: false }; delete x.retirada; return x; });
+    for (let i = 0; i < notas.length; i += 500) await this.salvarNotas(notas.slice(i, i + 500), true, false);
+    this._emit();
+    return notas.length;
+  },
   async guardarMidia(nome, blob, sincronizar = true) {
     await BancoCartoes.gravar("midia", [[nome, { tipo: blob.type || tipoPeloNome(nome), blob, tam: blob.size }]]);
     if (this.urls.has(nome)) { URL.revokeObjectURL(this.urls.get(nome)); this.urls.delete(nome); }
@@ -1895,10 +1919,24 @@ function AvaliacoesClaude({ cfg }) {
   );
 }
 
+// arquivo de "Exportar cartões" (restaurável em Ajustes)
+const exportarCartoes = (nome = "cartoes-backup.json") => baixar(nome, JSON.stringify({ versao: 1, exportadoEm: hojeISO(),
+  modelos: [...Cartoes.modelos.values()], notas: [...Cartoes.notas.values()], revisoes: Object.fromEntries(Cartoes.revisoes) }));
+// baralhos dos cartões do app, para a associação aula → baralho
+const baralhosDoApp = () => [...new Set([...Cartoes.notas.values()].filter((n) => !n.apagada).map((n) => n.baralho).filter(Boolean))];
+// cards antigos agrupados pelo baralho principal (o primeiro nível), do maior para o menor
+const gruposAntigos = (lista) => {
+  const g = new Map();
+  lista.forEach((n) => { const k = String(n.baralho || "Sem baralho").split("::")[0] || "Sem baralho"; g.set(k, (g.get(k) || 0) + 1); });
+  return [...g].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "pt-BR"));
+};
+
 // lotes do Claude pendentes (nada aparece sem a chave ou sem lote novo)
-function LotesClaude({ cfg, setCfg, concluido }) {
+function LotesClaude({ cfg, setCfg, concluido, blocos = [] }) {
+  useCartoes();
   const cc = cfgCartoes(cfg), chave = cc.chaveLotes || "";
   const [lista, setLista] = useState(null), [msg, setMsg] = useState(""), [erro, setErro] = useState(""), [ocupado, setOcupado] = useState(false);
+  const [fora, setFora] = useState(() => new Set());   // grupos de cards antigos que ficam (desmarcados)
   useEffect(() => {
     if (!chave || !navigator.onLine) return;
     let vivo = true;
@@ -1907,8 +1945,24 @@ function LotesClaude({ cfg, setCfg, concluido }) {
   }, [chave]);
   if (!chave) return null;
   const pend = lista ? Lotes.pendentes(lista, cc.lotes) : [];
-  if (!erro && !pend.length && !msg) return null;
-  const importar = async (alvo) => {
+  const antigos = Cartoes.pronto ? Cartoes.antigos() : [], grupos = gruposAntigos(antigos);
+  const temLotes = Object.keys(cc.lotes || {}).length > 0 || pend.length > 0;
+  // a pergunta sai depois de respondida (retirar ou manter); volta por Ajustes › Rever os cards antigos
+  const mostrarAntigos = temLotes && antigos.length > 0 && !cc.antigosDecididos;
+  if (!erro && !pend.length && !msg && !mostrarAntigos) return null;
+  const escolhidos = antigos.filter((n) => !fora.has(String(n.baralho || "Sem baralho").split("::")[0] || "Sem baralho"));
+  // depois de importar ou retirar: os flashcards do app passam a valer no plano e cada aula aponta para os baralhos que existem aqui
+  const refazerAssociacao = (decidiu) => setCfg((c) => ({ ...c, cartoes: { ...cfgCartoes(c), ativo: true, ...(decidiu ? { antigosDecididos: true } : {}) },
+    ankiMapa: remapearBaralhos(c.ankiMapa || {}, blocos, baralhosDoApp()) }));
+  const retirar = async () => {
+    // relido na hora: uma nota que a importação acabou de transformar em cartão de lote (mesmo id) não é mais antiga
+    const ids = new Set(escolhidos.map((n) => n.id)), alvo = Cartoes.antigos().filter((n) => ids.has(n.id));
+    if (!alvo.length) return "";
+    exportarCartoes("cartoes-antes-de-retirar-os-antigos.json");
+    const r = await Cartoes.retirarAntigos(alvo, setMsg);
+    return ` ${r.n} cards antigos retirados (backup baixado; dá para desfazer em Cartões › Ajustes).`;
+  };
+  const importar = async (alvo, substituir = false) => {
     setOcupado(true); setErro("");
     let tot = { notas: 0, novas: 0, atualizadas: 0, removidas: 0, imagens: 0, editadas: 0, corrigidas: 0, apagadasVoce: 0 };
     try {
@@ -1917,10 +1971,12 @@ function LotesClaude({ cfg, setCfg, concluido }) {
         Object.keys(tot).forEach((k) => { tot[k] += r[k]; });
         setCfg((c) => { const x = cfgCartoes(c); return { ...c, cartoes: { ...x, lotes: { ...(x.lotes || {}), [l.id]: l.hash } } }; });
       }
+      const ret = substituir ? await retirar() : "";
+      refazerAssociacao(substituir);
       setMsg(`Importado: ${tot.notas} notas (${tot.novas} novas, ${tot.atualizadas} atualizadas${tot.removidas ? `, ${tot.removidas} retiradas` : ""}), ${tot.imagens} imagens.`
         + (tot.editadas ? ` ${tot.editadas} editados por você mantidos (a versão nova do Claude fica no editor).` : "")
         + (tot.corrigidas ? ` ${tot.corrigidas} que você marcou como mal feitos voltaram corrigidos.` : "")
-        + (tot.apagadasVoce ? ` ${tot.apagadasVoce} apagados por você continuam fora.` : ""));
+        + (tot.apagadasVoce ? ` ${tot.apagadasVoce} apagados por você continuam fora.` : "") + ret);
       concluido && concluido();
     } catch (e) { setErro(e.message || String(e)); setMsg(""); }
     setOcupado(false);
@@ -1935,7 +1991,27 @@ function LotesClaude({ cfg, setCfg, concluido }) {
               {(cc.lotes || {})[l.id] ? " · versão corrigida" : ""}</div></div>
           <button disabled={ocupado} style={{ ...BOTAO2, padding: "6px 11px", fontSize: 12.5 }} onClick={() => importar([l])}>Importar</button>
         </div>))}
-      {pend.length > 1 && <button disabled={ocupado} style={{ ...BOTAO, width: "100%", marginTop: 10 }} onClick={() => importar(pend)}>Importar todos ({pend.length})</button>}
+      {mostrarAntigos && <div style={{ marginTop: pend.length ? 14 : 8, paddingTop: pend.length ? 12 : 0, borderTop: pend.length ? `1px solid ${C.line}` : "none" }}>
+        <div style={{ fontSize: 13.5, fontWeight: 600 }}>Cards antigos</div>
+        <div style={nota(3)}>{antigos.length} cards vieram do Anki ou de texto importado, de antes dos lotes. Os marcados saem do estudo
+          {pend.length ? " ao importar" : ""}; os criados por você no app ficam.</div>
+        {grupos.map(([g, n]) => (
+          <label key={g} style={{ display: "flex", alignItems: "center", gap: 9, fontSize: 13, marginTop: 7, cursor: "pointer" }}>
+            <input type="checkbox" checked={!fora.has(g)} aria-label={`Retirar ${g}`}
+              onChange={() => setFora((f) => { const x = new Set(f); if (x.has(g)) x.delete(g); else x.add(g); return x; })} />
+            <span style={{ flex: 1 }}>{g}</span><span style={{ color: C.ink2, fontSize: 12 }}>{n}</span>
+          </label>))}
+        <div style={nota(6)}>Antes de retirar, o app baixa um backup dos cartões. As respostas ficam guardadas e dá para desfazer em Ajustes.</div>
+        {!pend.length && <button disabled={ocupado || !escolhidos.length} style={{ ...BOTAO2, width: "100%", marginTop: 10 }} onClick={async () => {
+          setOcupado(true); setErro("");
+          try { const ret = await retirar(); refazerAssociacao(true); setMsg(ret.trim()); } catch (e) { setErro(e.message || String(e)); setMsg(""); }
+          setOcupado(false); }}>Retirar {escolhidos.length} cards antigos</button>}
+        <button disabled={ocupado} style={{ border: "none", background: "none", color: C.ink2, fontSize: 12.5, cursor: "pointer", padding: "10px 0 0", fontFamily: SANS }}
+          onClick={() => setCfg((c) => ({ ...c, cartoes: { ...cfgCartoes(c), antigosDecididos: true } }))}>Manter todos e não perguntar de novo</button>
+      </div>}
+      {pend.length > 0 && <button disabled={ocupado} style={{ ...BOTAO, width: "100%", marginTop: 12 }}
+        onClick={() => importar(pend, mostrarAntigos && escolhidos.length > 0)}>
+        {pend.length > 1 ? `Importar todos (${pend.length})` : "Importar"}{mostrarAntigos && escolhidos.length ? " e retirar os antigos" : ""}</button>}
       {msg && <div style={{ ...nota(8), color: C.acento }}>{msg}</div>}
       {erro && <div style={{ ...nota(8), color: C.red }}>{erro}</div>}
     </div>
@@ -1967,11 +2043,34 @@ function AjustesCartoes({ cfg, setCfg }) {
         onChange={(e) => mudar({ chaveLotes: e.target.value.trim() })} />
       <div style={nota(4)}>Com a chave, os lotes de cartões aprovados na conversa de flashcards aparecem no alto desta aba para importar.
         Vale para todos os aparelhos da conta.</div>
+      <Retirados cfg={cfg} setCfg={setCfg} />
     </div>
   );
 }
+// cards antigos retirados ao importar os lotes: dá para trazer de volta (as respostas continuam guardadas)
+function Retirados({ cfg, setCfg }) {
+  useCartoes();
+  const [msg, setMsg] = useState("");
+  const grupos = Cartoes.retiradas(), decididos = cfgCartoes(cfg).antigosDecididos, antigos = decididos && Cartoes.pronto ? Cartoes.antigos().length : 0;
+  if (!grupos.length && !msg && !antigos) return null;
+  return (<>
+    <label style={{ ...rotulo, marginTop: 14 }}>Cards antigos</label>
+    {antigos > 0 && <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 6, fontSize: 13 }}>
+      <span style={{ flex: 1 }}>{antigos} ainda no estudo</span>
+      <button style={{ ...BOTAO2, padding: "6px 11px", fontSize: 12.5 }}
+        onClick={() => setCfg((c) => ({ ...c, cartoes: { ...cfgCartoes(c), antigosDecididos: false } }))}>Rever</button>
+    </div>}
+    {grupos.map(([em, n]) => (
+      <div key={em} style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 6, fontSize: 13 }}>
+        <span style={{ flex: 1 }}>{n} cards retirados · {new Date(em).toLocaleDateString("pt-BR")}</span>
+        <button style={{ ...BOTAO2, padding: "6px 11px", fontSize: 12.5 }}
+          onClick={async () => { const k = await Cartoes.restaurarRetirados(em); setMsg(`${k} cards antigos voltaram ao estudo.`); }}>Restaurar</button>
+      </div>))}
+    {msg && <div style={{ ...nota(6), color: C.acento }}>{msg}</div>}
+  </>);
+}
 
-function PainelCartoes({ cfg, setCfg, estudar, editar }) {
+function PainelCartoes({ cfg, setCfg, estudar, editar, blocos }) {
   const v = useCartoes();
   const [secao, setSecao] = useState(""), [abertos, setAbertos] = useState(() => new Set()), [st, setSt] = useState(CartoesSync.status);
   const [msgBackup, setMsgBackup] = useState(""), arqBackup = useRef(null);
@@ -1983,8 +2082,7 @@ function PainelCartoes({ cfg, setCfg, estudar, editar }) {
   const total = r.vencidos + r.novosHoje, seg = Cartoes.segundosPorCartao();
   const alternar = (n) => setAbertos((a) => { const s = new Set(a); if (s.has(n)) s.delete(n); else s.add(n); return s; });
   const ativar = () => { if (!cfgCartoes(cfg).ativo) setCfg((c) => ({ ...c, cartoes: { ...cfgCartoes(c), ativo: true } })); };
-  const exportar = () => baixar("cartoes-backup.json", JSON.stringify({ versao: 1, exportadoEm: hojeISO(),
-    modelos: [...Cartoes.modelos.values()], notas: [...Cartoes.notas.values()], revisoes: Object.fromEntries(Cartoes.revisoes) }));
+  const exportar = () => exportarCartoes();
   const botaoSecao = (k, l, extra = {}) => <button key={k} onClick={() => setSecao(secao === k ? "" : k)} aria-expanded={secao === k}
     style={{ ...BOTAO2, padding: "7px 11px", fontSize: 12.5, ...extra, ...(secao === k ? { background: C.acento, color: C.noite } : {}) }}>{l}</button>;
   // ações menos frequentes: links com área de toque generosa
@@ -2040,7 +2138,7 @@ function PainelCartoes({ cfg, setCfg, estudar, editar }) {
         </>}
       </div>}
       <div style={{ marginTop: 10 }}>
-        <LotesClaude cfg={cfg} setCfg={setCfg} concluido={ativar} />
+        <LotesClaude cfg={cfg} setCfg={setCfg} concluido={ativar} blocos={blocos} />
         <AvaliacoesClaude cfg={cfg} />
       </div>
       {r.total > 0 && <div style={{ ...CARTAO, marginTop: 10 }}>
