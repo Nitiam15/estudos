@@ -1,5 +1,5 @@
 const { useState, useEffect, useMemo, useCallback, useRef } = React;
-const APP_VERSION = "2.6.0";
+const APP_VERSION = "2.7.0";
 
 /* ============================================================
    PLANEJAMENTO DE ESTUDOS — provas de residência (Unifesp e USP-SP)
@@ -1331,13 +1331,143 @@ const mesmo = (a, b) => {
 };
 // Pontuação = fração do nome do baralho coberta pela aula, com peso maior para palavras raras
 // (palavras que aparecem em muitas aulas, como "clínica" ou "câncer", pesam pouco).
-// Associação completada com os baralhos do app (lotes novos): cada aula mantém tudo o que já tinha (baralho que não
-// existe aqui só não conta cartões, e volta a valer se a leitura do Anki for religada) e ganha os que a associação
-// automática encontra entre os baralhos atuais
-function remapearBaralhos(mapa, blocos, baralhos) {
-  const auto = associarAutomatico(blocos, baralhos), out = {};
+// Baralhos dos lotes do Claude → aulas do curso (mapa da conversa de flashcards, 16/12/2026). O baralho de lote é
+// reconhecido pelo GUID das notas (mc-<baralho>-NNN) e a aula pelo começo do tema (vale para qualquer curso com os
+// mesmos nomes de aula; o que não casar fica com a associação automática). Baralho que cobre duas aulas liga às duas.
+const AULAS_DOS_LOTES = {
+  "ciclo-menstrual": ["Ciclo menstrual e anticoncepção"],
+  "anticoncepcionais": ["Ciclo menstrual e anticoncepção"],
+  "glomerulopatias": ["Glomerulopatias I", "Glomerulopatias II"],
+  "amenorreia-sop": ["Amenorreia e ovário policístico"],
+  "trauma-abcde": ["Trauma I", "Trauma II"],
+  "trauma-torax-abdome": ["Trauma I", "Trauma II"],
+  "disturbios-hidroeletroliticos": ["Distúrbio hidroeletrolítico"],
+  "diagnostico-gestacional": ["Diagnóstico de gravidez e pré-natal"],
+  "prenatal": ["Diagnóstico de gravidez e pré-natal"],
+  "insuficiencia-renal": ["Insuficiência renal"],
+  "disturbios-acido-base": ["Distúrbio ácido-básico"],
+  "medidas-saude-coletiva": ["Medidas de saúde coletiva"],
+  "neonatologia": ["Neonatologia I", "Neonatologia II"],
+  "estudos-epidemiologicos": ["Estudos epidemiológicos"],
+  "obstrucoes-urinarias": ["Urologia"],
+  "artrites-1": ["Introdução à reumatologia e artrites"],
+  "artrites-2": ["Gota; febre reumática"],
+  "epidemiologia-clinica": ["Epidemiologia clínica"],
+  "cicatrizacao-queimaduras": ["Queimadura e cirurgia plástica"],
+  "estatica-assistencia-parto": ["Assistência ao parto e parto prematuro"],
+  "prematuridade-bolsa-rota": ["Assistência ao parto e parto prematuro"],
+  "cesariana": ["Assistência ao parto e parto prematuro"],
+  "colagenoses": ["Colagenoses"],
+  "niveis-prevencao": ["Vigilância da saúde"],
+  "saude-trabalhador": ["Saúde do trabalhador + ética médica"],
+  "do-etica": ["Saúde do trabalhador + ética médica"],
+  "cirurgia-pediatrica": ["Cirurgia pediátrica"],
+  "aleitamento": ["Aleitamento materno"],
+  "vasculites": ["Vasculites"],
+  "anemias": ["Anemias I"],
+  "crescimento-desenvolvimento-puberdade": ["Crescimento, desenvolvimento e puberdade"],
+  "leucemia": ["Leucemias agudas e crônicas"],
+  "anemias-hemoliticas": ["Anemias II"],
+  "preop-complicacoes": ["Pré-operatório, risco cirúrgico e complicações"],
+  "linfomas-mieloma": ["Linfomas e mieloma múltiplo"],
+  "hemostasia": ["Distúrbios da hemostasia"],
+  "hernias": ["Hérnias da parede abdominal"],
+  "doencas-esofago": ["Doenças do esôfago"],
+  "sua": ["Sangramento uterino anormal, endometriose e infertilidade"],
+  "infertilidade": ["Sangramento uterino anormal, endometriose e infertilidade"],
+  "sindromes-disabsortivas": ["Doenças clínicas do intestino"],
+  "dii": ["Doenças clínicas do intestino"],
+  "doencas-estomago": ["Doenças do estômago"],
+  "apendicite-diverticular": ["Doenças cirúrgicas do intestino I"],
+  "obstrucao-intestinal": ["Doenças cirúrgicas do intestino I"],
+  "sangramentos-1a-metade": ["Sangramentos na gravidez I"],
+  "sangramentos-2a-metade": ["Sangramentos na gravidez II e DHP"],
+  "doenca-hemolitica-rh": ["Sangramentos na gravidez II e DHP"],
+  "polipos-cancer-colorretal": ["Doenças cirúrgicas do intestino II"],
+  "doenca-vascular-intestinal": ["Doenças cirúrgicas do intestino II"],
+  "proctologia": ["Doenças cirúrgicas do intestino II"],
+  "via-biliar": ["Doença das vias biliares"],
+  "pancreas": ["Pancreatite e câncer de pâncreas"],
+  "hepatites-virais": ["Hepatologia; hepatites virais"],
+  "cirrose": ["Cirrose e suas causas"],
+  "complicacoes-cirrose": ["Cirrose: complicações e hipertensão porta"],
+  "climaterio": ["Climatério, distopia e incontinência"],
+  "uroginecologia": ["Climatério, distopia e incontinência"],
+  "taquiarritmias": ["Arritmias I"],
+  "disturbios-crescimento": ["Desnutrição e baixa estatura"],
+  "bradiarritmias": ["Arritmias II"],
+  "pcr": ["Arritmias II"],
+  "vacinacao": ["Imunização"],
+  "cancer-mama": ["Doença das mamas e ovários"],
+  "cancer-ovario": ["Doença das mamas e ovários"],
+  "insuficiencia-cardiaca": ["Insuficiência cardíaca"],
+  "valvopatias": ["Valvopatias"],
+  "has": ["HAS e crise hipertensiva"],
+  "diarreia-aguda": ["Diarreia aguda e desidratação"],
+  "diarreia-cronica": ["Diarreia aguda e desidratação"],
+  "sindromes-coronarianas-1": ["Doença arterial coronariana"],
+  "sindromes-coronarianas-2": ["Doença arterial coronariana"],
+  "complicacoes-pos-iam": ["Doença arterial coronariana"],
+  "sus": ["SUS I"],
+  "neoplasias-colo-endometrio": ["Lesões precursoras, câncer de colo e endométrio"],
+  "tiroide": ["Tireoide"],
+  "atencao-basica": ["SUS II"],
+  "infeccoes-respiratorias-agudas": ["Infecções respiratórias agudas I", "Infecções respiratórias agudas II"],
+  "suprarrenal": ["Doenças da suprarrenal"],
+  "diabetes-mellitus": ["Diabetes mellitus"],
+  "doencas-clinicas-gestacao": ["Distúrbios hipertensivos da gestação, DM e gemelaridade"],
+  "asma": ["Asma e DPOC"],
+  "dpoc": ["Asma e DPOC"],
+  "cancer-pulmao": ["Câncer de pulmão, TEP"],
+  "tep": ["Câncer de pulmão, TEP"],
+  "nefrologia-pediatrica": ["Nefrologia pediátrica"],
+  "pneumonia-comunitaria": ["Pneumonia e complicações"],
+  "pneumonia-hospitalar": ["Pneumonia e complicações"],
+  "derrame-pleural": ["Pneumonia e complicações"],
+  "tuberculose": ["Tuberculose"],
+  "tuberculose-tratamento": ["Tuberculose"],
+  "hiv-aids": ["AIDS"],
+  "parasitoses": ["Parasitoses intestinais"],
+  "endocardite": ["Endocardite infecciosa / meningite"],
+  "meningite": ["Endocardite infecciosa / meningite"],
+  "sofrimento-fetal-forcipe-puerperio": ["Sofrimento fetal, fórcipe e puerpério"],
+  "ist-violencia-sexual": ["Infecções sexualmente transmissíveis"],
+  "sindromes-febris": ["Síndromes febris"],
+  "cefaleia-epilepsia": ["Neurologia I"],
+  "ave": ["Neurologia II"],
+  "doencas-exantematicas": ["Doenças exantemáticas"],
+  "fraqueza-parkinson-demencia": ["Neurologia III"],
+  "psiquiatria": ["Psiquiatria I", "Psiquiatria II"],
+  "cirurgia-bariatrica": ["Especialidade cirúrgica I"],
+  "cirurgia-vascular": ["Especialidade cirúrgica I"],
+  "dermato-piodermites": ["Dermatologia I"],
+  "dermato-infectoparasitarias": ["Dermatologia I"],
+  "dermato-eczema": ["Dermatologia II"],
+  "dermato-farmacodermias": ["Dermatologia II"],
+  "dermato-psoriase-bulhoses-cancer": ["Dermatologia II"],
+  "ortopedia": ["Ortopedia I", "Ortopedia II"]
+};
+// tema da aula começa pelo nome dado (sem confundir "Neurologia I" com "Neurologia II")
+const casaTema = (tema, nome) => { const t = normal(tema), n = normal(nome); return t === n || (t.startsWith(n) && !/[a-z0-9]/.test(t[n.length])); };
+function associarBaralhos(blocos, baralhos, slugs = new Map()) {
+  const out = {}, resto = [];
+  baralhos.forEach((d) => {
+    const nomes = [...(slugs.get(d) || [])].flatMap((s) => AULAS_DOS_LOTES[s] || []);
+    const alvo = nomes.length ? blocos.filter((b) => nomes.some((n) => casaTema(b.tema, n))) : [];
+    if (alvo.length) alvo.forEach((b) => { (out[b.id] ||= []); if (!out[b.id].includes(d)) out[b.id].push(d); });
+    else resto.push(d);
+  });
+  const auto = associarAutomatico(blocos, resto);
+  Object.entries(auto).forEach(([id, l]) => { out[id] = [...new Set([...(out[id] || []), ...l])]; });
+  return out;
+}
+// Associação completada com os baralhos do app: cada aula mantém o que já tinha (baralho que não existe aqui só não
+// conta cartões, e volta a valer se a leitura do Anki for religada), menos os baralhos de lote, que são refeitos pelo
+// mapa acima (a 2.6 os ligava só pela associação automática, que errava em alguns), e ganha os encontrados agora
+function remapearBaralhos(mapa, blocos, baralhos, slugs = new Map()) {
+  const novo = associarBaralhos(blocos, baralhos, slugs), out = {};
   blocos.forEach((b) => {
-    const l = [...new Set([...(mapa[b.id] || []), ...(auto[b.id] || [])])];
+    const l = [...new Set([...(mapa[b.id] || []).filter((d) => !slugs.has(d)), ...(novo[b.id] || [])])];
     if (l.length) out[b.id] = l;
   });
   return out;
@@ -1686,15 +1816,17 @@ function App() {
     if (!pronto || !nuvemPronta || !cartoesAtivos) return;
     const decks = [...new Set([...Cartoes.notas.values()].filter((n) => !n.apagada && String(n.origem || "").startsWith("lote:")).map((n) => n.baralho))].sort();
     if (!decks.length) return;
-    const assin = fnv(decks.join("\n")).toString(36);
+    const assin = "v2:" + fnv(decks.join("\n")).toString(36);
     if (cfgCartoes(cfg).lotesAssociados === assin) return;
-    setCfg((c) => ({ ...c, ankiMapa: remapearBaralhos(c.ankiMapa || {}, blocos, baralhosDoApp()), cartoes: { ...cfgCartoes(c), lotesAssociados: assin } }));
+    setCfg((c) => ({ ...c, ankiMapa: remapearBaralhos(c.ankiMapa || {}, blocos, baralhosDoApp(), slugsDosBaralhos()), cartoes: { ...cfgCartoes(c), lotesAssociados: assin } }));
   }, [pronto, nuvemPronta, cartoesAtivos, assinaturaBaralhos]);
   const mapaEfetivo = useMemo(() => {
     const m = cfg.ankiMapa || {};
     if (!cartoesAtivos || Object.values(m).some((l) => (l || []).length)) return m;
-    return associarAutomatico(blocos, baralhosApp);
+    return associarBaralhos(blocos, baralhosApp, slugsDosBaralhos());
   }, [cfg.ankiMapa, cartoesAtivos, blocos, baralhosApp]);
+  // ordem dos cartões novos: aulas assistidas há pouco primeiro (datas das aulas + associação aula → baralhos)
+  useEffect(() => { Cartoes.definirAulas(blocos, mapaEfetivo); }, [blocos, mapaEfetivo]);
   // contagens por aula no mesmo formato da leitura do Anki (marcação automática das revisões do plano)
   const ankiEfetivo = useMemo(() => (cartoesAtivos ? Cartoes.porAula(mapaEfetivo, segAtual) : anki),
     [cartoesAtivos, vCartoes, mapaEfetivo, segAtual, anki, hoje]);

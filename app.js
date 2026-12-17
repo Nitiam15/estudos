@@ -1617,7 +1617,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 
 "use strict";
 const { useState, useEffect, useMemo, useCallback, useRef } = React;
-const APP_VERSION = "2.6.0";
+const APP_VERSION = "2.7.0";
 /* ============================================================
    PLANEJAMENTO DE ESTUDOS — provas de residência (Unifesp e USP-SP)
    Cronograma padrão: MEDPlanner | MEDCURSO 2026 (Notion); outro curso entra pelo importador
@@ -3267,13 +3267,146 @@ const mesmo = (a, b) => {
 };
 // Pontuação = fração do nome do baralho coberta pela aula, com peso maior para palavras raras
 // (palavras que aparecem em muitas aulas, como "clínica" ou "câncer", pesam pouco).
-// Associação completada com os baralhos do app (lotes novos): cada aula mantém tudo o que já tinha (baralho que não
-// existe aqui só não conta cartões, e volta a valer se a leitura do Anki for religada) e ganha os que a associação
-// automática encontra entre os baralhos atuais
-function remapearBaralhos(mapa, blocos, baralhos) {
-    const auto = associarAutomatico(blocos, baralhos), out = {};
+// Baralhos dos lotes do Claude → aulas do curso (mapa da conversa de flashcards, 16/12/2026). O baralho de lote é
+// reconhecido pelo GUID das notas (mc-<baralho>-NNN) e a aula pelo começo do tema (vale para qualquer curso com os
+// mesmos nomes de aula; o que não casar fica com a associação automática). Baralho que cobre duas aulas liga às duas.
+const AULAS_DOS_LOTES = {
+    "ciclo-menstrual": ["Ciclo menstrual e anticoncepção"],
+    "anticoncepcionais": ["Ciclo menstrual e anticoncepção"],
+    "glomerulopatias": ["Glomerulopatias I", "Glomerulopatias II"],
+    "amenorreia-sop": ["Amenorreia e ovário policístico"],
+    "trauma-abcde": ["Trauma I", "Trauma II"],
+    "trauma-torax-abdome": ["Trauma I", "Trauma II"],
+    "disturbios-hidroeletroliticos": ["Distúrbio hidroeletrolítico"],
+    "diagnostico-gestacional": ["Diagnóstico de gravidez e pré-natal"],
+    "prenatal": ["Diagnóstico de gravidez e pré-natal"],
+    "insuficiencia-renal": ["Insuficiência renal"],
+    "disturbios-acido-base": ["Distúrbio ácido-básico"],
+    "medidas-saude-coletiva": ["Medidas de saúde coletiva"],
+    "neonatologia": ["Neonatologia I", "Neonatologia II"],
+    "estudos-epidemiologicos": ["Estudos epidemiológicos"],
+    "obstrucoes-urinarias": ["Urologia"],
+    "artrites-1": ["Introdução à reumatologia e artrites"],
+    "artrites-2": ["Gota; febre reumática"],
+    "epidemiologia-clinica": ["Epidemiologia clínica"],
+    "cicatrizacao-queimaduras": ["Queimadura e cirurgia plástica"],
+    "estatica-assistencia-parto": ["Assistência ao parto e parto prematuro"],
+    "prematuridade-bolsa-rota": ["Assistência ao parto e parto prematuro"],
+    "cesariana": ["Assistência ao parto e parto prematuro"],
+    "colagenoses": ["Colagenoses"],
+    "niveis-prevencao": ["Vigilância da saúde"],
+    "saude-trabalhador": ["Saúde do trabalhador + ética médica"],
+    "do-etica": ["Saúde do trabalhador + ética médica"],
+    "cirurgia-pediatrica": ["Cirurgia pediátrica"],
+    "aleitamento": ["Aleitamento materno"],
+    "vasculites": ["Vasculites"],
+    "anemias": ["Anemias I"],
+    "crescimento-desenvolvimento-puberdade": ["Crescimento, desenvolvimento e puberdade"],
+    "leucemia": ["Leucemias agudas e crônicas"],
+    "anemias-hemoliticas": ["Anemias II"],
+    "preop-complicacoes": ["Pré-operatório, risco cirúrgico e complicações"],
+    "linfomas-mieloma": ["Linfomas e mieloma múltiplo"],
+    "hemostasia": ["Distúrbios da hemostasia"],
+    "hernias": ["Hérnias da parede abdominal"],
+    "doencas-esofago": ["Doenças do esôfago"],
+    "sua": ["Sangramento uterino anormal, endometriose e infertilidade"],
+    "infertilidade": ["Sangramento uterino anormal, endometriose e infertilidade"],
+    "sindromes-disabsortivas": ["Doenças clínicas do intestino"],
+    "dii": ["Doenças clínicas do intestino"],
+    "doencas-estomago": ["Doenças do estômago"],
+    "apendicite-diverticular": ["Doenças cirúrgicas do intestino I"],
+    "obstrucao-intestinal": ["Doenças cirúrgicas do intestino I"],
+    "sangramentos-1a-metade": ["Sangramentos na gravidez I"],
+    "sangramentos-2a-metade": ["Sangramentos na gravidez II e DHP"],
+    "doenca-hemolitica-rh": ["Sangramentos na gravidez II e DHP"],
+    "polipos-cancer-colorretal": ["Doenças cirúrgicas do intestino II"],
+    "doenca-vascular-intestinal": ["Doenças cirúrgicas do intestino II"],
+    "proctologia": ["Doenças cirúrgicas do intestino II"],
+    "via-biliar": ["Doença das vias biliares"],
+    "pancreas": ["Pancreatite e câncer de pâncreas"],
+    "hepatites-virais": ["Hepatologia; hepatites virais"],
+    "cirrose": ["Cirrose e suas causas"],
+    "complicacoes-cirrose": ["Cirrose: complicações e hipertensão porta"],
+    "climaterio": ["Climatério, distopia e incontinência"],
+    "uroginecologia": ["Climatério, distopia e incontinência"],
+    "taquiarritmias": ["Arritmias I"],
+    "disturbios-crescimento": ["Desnutrição e baixa estatura"],
+    "bradiarritmias": ["Arritmias II"],
+    "pcr": ["Arritmias II"],
+    "vacinacao": ["Imunização"],
+    "cancer-mama": ["Doença das mamas e ovários"],
+    "cancer-ovario": ["Doença das mamas e ovários"],
+    "insuficiencia-cardiaca": ["Insuficiência cardíaca"],
+    "valvopatias": ["Valvopatias"],
+    "has": ["HAS e crise hipertensiva"],
+    "diarreia-aguda": ["Diarreia aguda e desidratação"],
+    "diarreia-cronica": ["Diarreia aguda e desidratação"],
+    "sindromes-coronarianas-1": ["Doença arterial coronariana"],
+    "sindromes-coronarianas-2": ["Doença arterial coronariana"],
+    "complicacoes-pos-iam": ["Doença arterial coronariana"],
+    "sus": ["SUS I"],
+    "neoplasias-colo-endometrio": ["Lesões precursoras, câncer de colo e endométrio"],
+    "tiroide": ["Tireoide"],
+    "atencao-basica": ["SUS II"],
+    "infeccoes-respiratorias-agudas": ["Infecções respiratórias agudas I", "Infecções respiratórias agudas II"],
+    "suprarrenal": ["Doenças da suprarrenal"],
+    "diabetes-mellitus": ["Diabetes mellitus"],
+    "doencas-clinicas-gestacao": ["Distúrbios hipertensivos da gestação, DM e gemelaridade"],
+    "asma": ["Asma e DPOC"],
+    "dpoc": ["Asma e DPOC"],
+    "cancer-pulmao": ["Câncer de pulmão, TEP"],
+    "tep": ["Câncer de pulmão, TEP"],
+    "nefrologia-pediatrica": ["Nefrologia pediátrica"],
+    "pneumonia-comunitaria": ["Pneumonia e complicações"],
+    "pneumonia-hospitalar": ["Pneumonia e complicações"],
+    "derrame-pleural": ["Pneumonia e complicações"],
+    "tuberculose": ["Tuberculose"],
+    "tuberculose-tratamento": ["Tuberculose"],
+    "hiv-aids": ["AIDS"],
+    "parasitoses": ["Parasitoses intestinais"],
+    "endocardite": ["Endocardite infecciosa / meningite"],
+    "meningite": ["Endocardite infecciosa / meningite"],
+    "sofrimento-fetal-forcipe-puerperio": ["Sofrimento fetal, fórcipe e puerpério"],
+    "ist-violencia-sexual": ["Infecções sexualmente transmissíveis"],
+    "sindromes-febris": ["Síndromes febris"],
+    "cefaleia-epilepsia": ["Neurologia I"],
+    "ave": ["Neurologia II"],
+    "doencas-exantematicas": ["Doenças exantemáticas"],
+    "fraqueza-parkinson-demencia": ["Neurologia III"],
+    "psiquiatria": ["Psiquiatria I", "Psiquiatria II"],
+    "cirurgia-bariatrica": ["Especialidade cirúrgica I"],
+    "cirurgia-vascular": ["Especialidade cirúrgica I"],
+    "dermato-piodermites": ["Dermatologia I"],
+    "dermato-infectoparasitarias": ["Dermatologia I"],
+    "dermato-eczema": ["Dermatologia II"],
+    "dermato-farmacodermias": ["Dermatologia II"],
+    "dermato-psoriase-bulhoses-cancer": ["Dermatologia II"],
+    "ortopedia": ["Ortopedia I", "Ortopedia II"]
+};
+// tema da aula começa pelo nome dado (sem confundir "Neurologia I" com "Neurologia II")
+const casaTema = (tema, nome) => { const t = normal(tema), n = normal(nome); return t === n || (t.startsWith(n) && !/[a-z0-9]/.test(t[n.length])); };
+function associarBaralhos(blocos, baralhos, slugs = new Map()) {
+    const out = {}, resto = [];
+    baralhos.forEach((d) => {
+        const nomes = [...(slugs.get(d) || [])].flatMap((s) => AULAS_DOS_LOTES[s] || []);
+        const alvo = nomes.length ? blocos.filter((b) => nomes.some((n) => casaTema(b.tema, n))) : [];
+        if (alvo.length)
+            alvo.forEach((b) => { var _a; (out[_a = b.id] || (out[_a] = [])); if (!out[b.id].includes(d))
+                out[b.id].push(d); });
+        else
+            resto.push(d);
+    });
+    const auto = associarAutomatico(blocos, resto);
+    Object.entries(auto).forEach(([id, l]) => { out[id] = [...new Set([...(out[id] || []), ...l])]; });
+    return out;
+}
+// Associação completada com os baralhos do app: cada aula mantém o que já tinha (baralho que não existe aqui só não
+// conta cartões, e volta a valer se a leitura do Anki for religada), menos os baralhos de lote, que são refeitos pelo
+// mapa acima (a 2.6 os ligava só pela associação automática, que errava em alguns), e ganha os encontrados agora
+function remapearBaralhos(mapa, blocos, baralhos, slugs = new Map()) {
+    const novo = associarBaralhos(blocos, baralhos, slugs), out = {};
     blocos.forEach((b) => {
-        const l = [...new Set([...(mapa[b.id] || []), ...(auto[b.id] || [])])];
+        const l = [...new Set([...(mapa[b.id] || []).filter((d) => !slugs.has(d)), ...(novo[b.id] || [])])];
         if (l.length)
             out[b.id] = l;
     });
@@ -3750,17 +3883,19 @@ function App() {
         const decks = [...new Set([...Cartoes.notas.values()].filter((n) => !n.apagada && String(n.origem || "").startsWith("lote:")).map((n) => n.baralho))].sort();
         if (!decks.length)
             return;
-        const assin = fnv(decks.join("\n")).toString(36);
+        const assin = "v2:" + fnv(decks.join("\n")).toString(36);
         if (cfgCartoes(cfg).lotesAssociados === assin)
             return;
-        setCfg((c) => ({ ...c, ankiMapa: remapearBaralhos(c.ankiMapa || {}, blocos, baralhosDoApp()), cartoes: { ...cfgCartoes(c), lotesAssociados: assin } }));
+        setCfg((c) => ({ ...c, ankiMapa: remapearBaralhos(c.ankiMapa || {}, blocos, baralhosDoApp(), slugsDosBaralhos()), cartoes: { ...cfgCartoes(c), lotesAssociados: assin } }));
     }, [pronto, nuvemPronta, cartoesAtivos, assinaturaBaralhos]);
     const mapaEfetivo = useMemo(() => {
         const m = cfg.ankiMapa || {};
         if (!cartoesAtivos || Object.values(m).some((l) => (l || []).length))
             return m;
-        return associarAutomatico(blocos, baralhosApp);
+        return associarBaralhos(blocos, baralhosApp, slugsDosBaralhos());
     }, [cfg.ankiMapa, cartoesAtivos, blocos, baralhosApp]);
+    // ordem dos cartões novos: aulas assistidas há pouco primeiro (datas das aulas + associação aula → baralhos)
+    useEffect(() => { Cartoes.definirAulas(blocos, mapaEfetivo); }, [blocos, mapaEfetivo]);
     // contagens por aula no mesmo formato da leitura do Anki (marcação automática das revisões do plano)
     const ankiEfetivo = useMemo(() => (cartoesAtivos ? Cartoes.porAula(mapaEfetivo, segAtual) : anki), [cartoesAtivos, vCartoes, mapaEfetivo, segAtual, anki, hoje]);
     ankiRef.current = ankiEfetivo;
@@ -5876,6 +6011,23 @@ function aplicarResposta(card, ts, nota, ctx, id = "") {
     const r = agendador(cc.retencao, maxIntervaloAte(ts, ctx && ctx.cfg && ctx.cfg.dataProva), false).next(c0, new Date(ts), nota);
     return ajustarDiaLeve(r.card, ts, ctx, id);
 }
+// Ordem dos cartões novos (pedido do Renato, 16/12/2026): primeiro os baralhos da aula assistida mais recente; depois
+// os das outras aulas assistidas nos últimos 14 dias, da mais recente para a mais antiga (mesma data: ordem do curso);
+// depois a ordem do curso (posição mandada pelo lote). Baralho ligado a duas aulas recentes fica com o melhor posto.
+function postoDosBaralhos(blocos, mapa, dia, janelaDias = 14) {
+    const recentes = (blocos || []).map((b, i) => [b, i])
+        .filter(([b]) => b && b.etapa >= 1 && b.dataAula && b.dataAula <= dia && diffDays(b.dataAula, dia) <= janelaDias)
+        .sort((x, y) => (x[0].dataAula < y[0].dataAula ? 1 : x[0].dataAula > y[0].dataAula ? -1 : 0) || x[1] - y[1]);
+    const posto = new Map();
+    recentes.forEach(([b], r) => ((mapa || {})[b.id] || []).forEach((d) => { if (!posto.has(d))
+        posto.set(d, r); }));
+    return posto;
+}
+function ordenarNovos(novos, posto = new Map()) {
+    const R = (c) => (posto.has(c.nota.baralho) ? posto.get(c.nota.baralho) : 1e9);
+    return novos.sort((a, b) => R(a) - R(b) || (a.nota.posicao ?? 0) - (b.nota.posicao ?? 0)
+        || (a.nota.criadaEm || 0) - (b.nota.criadaEm || 0) || a.ord - b.ord);
+}
 const cartaoVazio = (ms) => FSRSLIB.createEmptyCard(new Date(ms));
 // estado gravado (datas como número) <-> cartão do ts-fsrs
 const paraGravar = (c) => ({ ...c, due: c.due.getTime(), last_review: c.last_review ? c.last_review.getTime() : null });
@@ -6369,9 +6521,21 @@ const Cartoes = {
                 aprend.push([due, c]);
         });
         const limiteNovos = Math.max(0, cc.novosPorDia - this.novosIntroduzidos(diaDeEstudo(agora)));
-        novos.sort((a, b) => (a.nota.posicao ?? 0) - (b.nota.posicao ?? 0) || (a.nota.criadaEm || 0) - (b.nota.criadaEm || 0) || a.ord - b.ord);
+        ordenarNovos(novos, this.postoDasAulas(agora));
         return { aprendendo: aprend.sort((a, b) => a[0] - b[0]).map((x) => x[1]), revisoes: revs.sort((a, b) => a[0] - b[0]).map((x) => x[1]),
             novos: novos.slice(0, limiteNovos) };
+    },
+    // aulas do plano (com a data em que foram assistidas) e a associação aula → baralhos, para a ordem dos novos
+    definirAulas(blocos, mapa) { this._aulas = { blocos: blocos || [], mapa: mapa || {} }; this._postoMemo = null; },
+    postoDasAulas(agora = Date.now()) {
+        const dia = diaDeEstudo(agora), a = this._aulas;
+        if (!a)
+            return new Map();
+        if (this._postoMemo && this._postoMemo[0] === dia && this._postoMemo[1] === a)
+            return this._postoMemo[2];
+        const p = postoDosBaralhos(a.blocos, a.mapa, dia);
+        this._postoMemo = [dia, a, p];
+        return p;
     },
     previa(c, agora = Date.now()) {
         const e = this.estado(c), out = {};
@@ -7131,6 +7295,14 @@ const Lotes = {
             const editada = !!(ex && !ex.apagada && ex.loteHash && hashConteudo(ex) !== ex.loteHash);
             const nota = { ...(ex || {}), id, baralho: String(n.baralho || d.titulo || "Lotes do Claude"), tags: Array.isArray(n.tags) ? n.tags.map(String) : [],
                 criadaEm: ex ? ex.criadaEm : agora + i, origem: "lote:" + d.id, base: ex ? ex.base || {} : {}, apagada: false };
+            // ordem do curso mandada pelo lote (vale também para nota que já existia; sem posição no lote, fica a anterior)
+            const pos = n.posicao === null || n.posicao === undefined || n.posicao === "" ? NaN : Number(n.posicao);
+            if (Number.isFinite(pos))
+                nota.posicao = pos;
+            else if (ex && ex.posicao !== undefined)
+                nota.posicao = ex.posicao;
+            else
+                delete nota.posicao;
             delete nota.apagadaPeloLote;
             if (editada) {
                 // fica o texto do usuário; a versão nova do Claude (se mudou) fica à disposição no editor
@@ -7279,6 +7451,18 @@ const fmtIntervalo = (ms) => {
 };
 const BOTOES_RESPOSTA = { 1: C.red, 2: C.amber, 3: C.ok, 4: C.card };
 // tela de revisão (cobre o app); filtro: função do cartão, ou null para todos
+// Ordem da sessão (pedido do Renato, 16/12/2026): primeiro os cartões novos, com os reforços de poucos minutos dos
+// próprios novos (passos de 1, 6, 10 min); só depois as revisões programadas. O reforço é adiantado em até 20 min para
+// não intercalar revisões, mas nunca repete na hora o cartão que acabou de sair (aí entra uma revisão no meio).
+// Cartão de revisão esquecido (reaprendendo) volta quando vence, entre as revisões, como no Anki.
+function proximoCartao(f, agora, ultimo, cartaoDe) {
+    const vence = (c) => cartaoDe(c).due.getTime();
+    const outro = (l, evitarUltimo = false) => l.find((c) => c.id !== ultimo) || (evitarUltimo ? null : l[0]) || null;
+    const jaVenceu = f.aprendendo.filter((c) => vence(c) <= agora);
+    const reforcoDosNovos = f.aprendendo.filter((c) => cartaoDe(c).state === FSRSLIB.State.Learning && vence(c) <= agora + 20 * 60e3);
+    return outro(jaVenceu) || outro(f.novos) || outro(reforcoDosNovos, true) || outro(f.revisoes)
+        || outro(f.aprendendo.filter((c) => vence(c) <= agora + 20 * 60e3)) || null;
+}
 function TelaEstudo({ filtro, titulo, fechar, editar }) {
     const v = useCartoes();
     const [atual, setAtual] = useState(null), [verso, setVerso] = useState(false), [zoom, setZoom] = useState(null), [ocupado, setOcupado] = useState(false);
@@ -7295,12 +7479,8 @@ function TelaEstudo({ filtro, titulo, fechar, editar }) {
             setAtual(c);
     }, [v]);
     const escolher = useCallback(() => {
-        const agora = Date.now(), f = Cartoes.fila(filtro, agora);
-        const venceu = (c) => Cartoes.estado(c).card.due.getTime() <= agora;
-        const outro = (l) => l.find((c) => c.id !== ultimo.current) || l[0];
-        const apr = f.aprendendo.filter(venceu);
-        return outro(apr) || outro(f.revisoes) || outro(f.novos)
-            || outro(f.aprendendo.filter((c) => Cartoes.estado(c).card.due.getTime() <= agora + 20 * 60e3)) || null;
+        const agora = Date.now();
+        return proximoCartao(Cartoes.fila(filtro, agora), agora, ultimo.current, (c) => Cartoes.estado(c).card);
     }, [filtro]);
     const [tique2, setTique2] = useState(0);
     useEffect(() => { if (!atual) {
@@ -8200,6 +8380,21 @@ const exportarCartoes = (nome = "cartoes-backup.json") => baixar(nome, JSON.stri
     modelos: [...Cartoes.modelos.values()], notas: [...Cartoes.notas.values()], revisoes: Object.fromEntries(Cartoes.revisoes) }));
 // baralhos dos cartões do app, para a associação aula → baralho
 const baralhosDoApp = () => [...new Set([...Cartoes.notas.values()].filter((n) => !n.apagada).map((n) => n.baralho).filter(Boolean))];
+// baralhos dos lotes do Claude → identificadores de baralho tirados dos GUIDs (mc-<baralho>-NNN), para o mapa de aulas
+const slugsDosBaralhos = () => {
+    const m = new Map();
+    Cartoes.notas.forEach((n) => {
+        if (n.apagada || !String(n.origem || "").startsWith("lote:"))
+            return;
+        const x = /^g_mc-(.+)-\d+$/.exec(n.id);
+        if (x) {
+            if (!m.has(n.baralho))
+                m.set(n.baralho, new Set());
+            m.get(n.baralho).add(x[1]);
+        }
+    });
+    return m;
+};
 // cards antigos agrupados pelo baralho principal (o primeiro nível), do maior para o menor
 const gruposAntigos = (lista) => {
     const g = new Map();
@@ -8235,7 +8430,7 @@ function LotesClaude({ cfg, setCfg, concluido, blocos = [] }) {
     const escolhidos = antigos.filter((n) => !fora.has(String(n.baralho || "Sem baralho").split("::")[0] || "Sem baralho"));
     // depois de importar ou retirar: os flashcards do app passam a valer no plano e cada aula aponta para os baralhos que existem aqui
     const refazerAssociacao = (decidiu) => setCfg((c) => ({ ...c, cartoes: { ...cfgCartoes(c), ativo: true, ...(decidiu ? { antigosDecididos: true } : {}) },
-        ankiMapa: remapearBaralhos(c.ankiMapa || {}, blocos, baralhosDoApp()) }));
+        ankiMapa: remapearBaralhos(c.ankiMapa || {}, blocos, baralhosDoApp(), slugsDosBaralhos()) }));
     const retirar = async () => {
         // relido na hora: uma nota que a importação acabou de transformar em cartão de lote (mesmo id) não é mais antiga
         const ids = new Set(escolhidos.map((n) => n.id)), alvo = Cartoes.antigos().filter((n) => ids.has(n.id));

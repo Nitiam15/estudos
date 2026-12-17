@@ -236,6 +236,15 @@ A aba **Cartões** guarda e agenda os flashcards no próprio app, sem depender d
   backup dos cartões; as respostas continuam guardadas e **Cartões › Ajustes › Cards antigos › Restaurar** desfaz.
   **Manter todos** encerra a pergunta (**Rever**, em Ajustes, reabre). Os baralhos dos lotes são associados sozinhos
   às aulas do plano, sem tirar associações que já existiam.
+- **Ordem dos cartões novos (2.7)**: primeiro os baralhos da aula assistida mais recente; depois os das outras aulas
+  assistidas nos últimos 14 dias, da mais recente para a mais antiga; depois a ordem do curso, que vem do lote
+  (`posicao` de cada nota). Vale dentro do limite diário de novos; ao estudar um baralho só, segue a ordem dele.
+  Na sessão, os novos vêm antes das revisões programadas: primeiro os novos e os reforços deles (passos de 1, 6 e
+  10 min, adiantados em até 20 min), depois as revisões. Cartão de revisão esquecido volta quando vence, entre as
+  revisões, e o cartão que acabou de sair nunca é repetido na hora se houver outro.
+  Os baralhos dos lotes do Claude são ligados às aulas pelo mapa da conversa de flashcards (identificados pelo GUID
+  `mc-<baralho>-NNN`); um baralho que cobre duas aulas (Glomerulopatias I e II, por exemplo) liga às duas. Baralhos
+  de fora dos lotes continuam com a associação automática.
 - **Avaliar cartões**: na revisão, depois de mostrar a resposta, **👍 bem feito** e **👎 mal feito** ficam sempre à
   mão (são opcionais). No 👎 dá para marcar motivos, escrever um comentário e não mostrar mais o cartão (ele volta
   sozinho se o Claude mandar uma versão corrigida). Em Cartões › **Avaliações para o Claude** fica o relatório

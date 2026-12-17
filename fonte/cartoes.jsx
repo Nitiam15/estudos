@@ -128,6 +128,22 @@ function aplicarResposta(card, ts, nota, ctx, id = "") {
   const r = agendador(cc.retencao, maxIntervaloAte(ts, ctx && ctx.cfg && ctx.cfg.dataProva), false).next(c0, new Date(ts), nota);
   return ajustarDiaLeve(r.card, ts, ctx, id);
 }
+// Ordem dos cartões novos (pedido do Renato, 16/12/2026): primeiro os baralhos da aula assistida mais recente; depois
+// os das outras aulas assistidas nos últimos 14 dias, da mais recente para a mais antiga (mesma data: ordem do curso);
+// depois a ordem do curso (posição mandada pelo lote). Baralho ligado a duas aulas recentes fica com o melhor posto.
+function postoDosBaralhos(blocos, mapa, dia, janelaDias = 14) {
+  const recentes = (blocos || []).map((b, i) => [b, i])
+    .filter(([b]) => b && b.etapa >= 1 && b.dataAula && b.dataAula <= dia && diffDays(b.dataAula, dia) <= janelaDias)
+    .sort((x, y) => (x[0].dataAula < y[0].dataAula ? 1 : x[0].dataAula > y[0].dataAula ? -1 : 0) || x[1] - y[1]);
+  const posto = new Map();
+  recentes.forEach(([b], r) => ((mapa || {})[b.id] || []).forEach((d) => { if (!posto.has(d)) posto.set(d, r); }));
+  return posto;
+}
+function ordenarNovos(novos, posto = new Map()) {
+  const R = (c) => (posto.has(c.nota.baralho) ? posto.get(c.nota.baralho) : 1e9);
+  return novos.sort((a, b) => R(a) - R(b) || (a.nota.posicao ?? 0) - (b.nota.posicao ?? 0)
+    || (a.nota.criadaEm || 0) - (b.nota.criadaEm || 0) || a.ord - b.ord);
+}
 const cartaoVazio = (ms) => FSRSLIB.createEmptyCard(new Date(ms));
 // estado gravado (datas como número) <-> cartão do ts-fsrs
 const paraGravar = (c) => ({ ...c, due: c.due.getTime(), last_review: c.last_review ? c.last_review.getTime() : null });
@@ -490,9 +506,19 @@ const Cartoes = {
       else if (due < fim) aprend.push([due, c]);
     });
     const limiteNovos = Math.max(0, cc.novosPorDia - this.novosIntroduzidos(diaDeEstudo(agora)));
-    novos.sort((a, b) => (a.nota.posicao ?? 0) - (b.nota.posicao ?? 0) || (a.nota.criadaEm || 0) - (b.nota.criadaEm || 0) || a.ord - b.ord);
+    ordenarNovos(novos, this.postoDasAulas(agora));
     return { aprendendo: aprend.sort((a, b) => a[0] - b[0]).map((x) => x[1]), revisoes: revs.sort((a, b) => a[0] - b[0]).map((x) => x[1]),
       novos: novos.slice(0, limiteNovos) };
+  },
+  // aulas do plano (com a data em que foram assistidas) e a associação aula → baralhos, para a ordem dos novos
+  definirAulas(blocos, mapa) { this._aulas = { blocos: blocos || [], mapa: mapa || {} }; this._postoMemo = null; },
+  postoDasAulas(agora = Date.now()) {
+    const dia = diaDeEstudo(agora), a = this._aulas;
+    if (!a) return new Map();
+    if (this._postoMemo && this._postoMemo[0] === dia && this._postoMemo[1] === a) return this._postoMemo[2];
+    const p = postoDosBaralhos(a.blocos, a.mapa, dia);
+    this._postoMemo = [dia, a, p];
+    return p;
   },
   previa(c, agora = Date.now()) {
     const e = this.estado(c), out = {};
@@ -1049,6 +1075,9 @@ const Lotes = {
       const editada = !!(ex && !ex.apagada && ex.loteHash && hashConteudo(ex) !== ex.loteHash);
       const nota = { ...(ex || {}), id, baralho: String(n.baralho || d.titulo || "Lotes do Claude"), tags: Array.isArray(n.tags) ? n.tags.map(String) : [],
         criadaEm: ex ? ex.criadaEm : agora + i, origem: "lote:" + d.id, base: ex ? ex.base || {} : {}, apagada: false };
+      // ordem do curso mandada pelo lote (vale também para nota que já existia; sem posição no lote, fica a anterior)
+      const pos = n.posicao === null || n.posicao === undefined || n.posicao === "" ? NaN : Number(n.posicao);
+      if (Number.isFinite(pos)) nota.posicao = pos; else if (ex && ex.posicao !== undefined) nota.posicao = ex.posicao; else delete nota.posicao;
       delete nota.apagadaPeloLote;
       if (editada) {
         // fica o texto do usuário; a versão nova do Claude (se mudou) fica à disposição no editor
@@ -1183,6 +1212,18 @@ const fmtIntervalo = (ms) => {
 const BOTOES_RESPOSTA = { 1: C.red, 2: C.amber, 3: C.ok, 4: C.card };
 
 // tela de revisão (cobre o app); filtro: função do cartão, ou null para todos
+// Ordem da sessão (pedido do Renato, 16/12/2026): primeiro os cartões novos, com os reforços de poucos minutos dos
+// próprios novos (passos de 1, 6, 10 min); só depois as revisões programadas. O reforço é adiantado em até 20 min para
+// não intercalar revisões, mas nunca repete na hora o cartão que acabou de sair (aí entra uma revisão no meio).
+// Cartão de revisão esquecido (reaprendendo) volta quando vence, entre as revisões, como no Anki.
+function proximoCartao(f, agora, ultimo, cartaoDe) {
+  const vence = (c) => cartaoDe(c).due.getTime();
+  const outro = (l, evitarUltimo = false) => l.find((c) => c.id !== ultimo) || (evitarUltimo ? null : l[0]) || null;
+  const jaVenceu = f.aprendendo.filter((c) => vence(c) <= agora);
+  const reforcoDosNovos = f.aprendendo.filter((c) => cartaoDe(c).state === FSRSLIB.State.Learning && vence(c) <= agora + 20 * 60e3);
+  return outro(jaVenceu) || outro(f.novos) || outro(reforcoDosNovos, true) || outro(f.revisoes)
+    || outro(f.aprendendo.filter((c) => vence(c) <= agora + 20 * 60e3)) || null;
+}
 function TelaEstudo({ filtro, titulo, fechar, editar }) {
   const v = useCartoes();
   const [atual, setAtual] = useState(null), [verso, setVerso] = useState(false), [zoom, setZoom] = useState(null), [ocupado, setOcupado] = useState(false);
@@ -1195,12 +1236,8 @@ function TelaEstudo({ filtro, titulo, fechar, editar }) {
     if (!c) setAtual(null); else if (c.nota !== atual.nota || c.modelo !== atual.modelo) setAtual(c);
   }, [v]);
   const escolher = useCallback(() => {
-    const agora = Date.now(), f = Cartoes.fila(filtro, agora);
-    const venceu = (c) => Cartoes.estado(c).card.due.getTime() <= agora;
-    const outro = (l) => l.find((c) => c.id !== ultimo.current) || l[0];
-    const apr = f.aprendendo.filter(venceu);
-    return outro(apr) || outro(f.revisoes) || outro(f.novos)
-      || outro(f.aprendendo.filter((c) => Cartoes.estado(c).card.due.getTime() <= agora + 20 * 60e3)) || null;
+    const agora = Date.now();
+    return proximoCartao(Cartoes.fila(filtro, agora), agora, ultimo.current, (c) => Cartoes.estado(c).card);
   }, [filtro]);
   const [tique2, setTique2] = useState(0);
   useEffect(() => { if (!atual) { setAtual(escolher()); setVerso(false); setAvisoFb(""); inicio.current = Date.now(); } }, [v, atual, escolher, tique2]);
@@ -1924,6 +1961,16 @@ const exportarCartoes = (nome = "cartoes-backup.json") => baixar(nome, JSON.stri
   modelos: [...Cartoes.modelos.values()], notas: [...Cartoes.notas.values()], revisoes: Object.fromEntries(Cartoes.revisoes) }));
 // baralhos dos cartões do app, para a associação aula → baralho
 const baralhosDoApp = () => [...new Set([...Cartoes.notas.values()].filter((n) => !n.apagada).map((n) => n.baralho).filter(Boolean))];
+// baralhos dos lotes do Claude → identificadores de baralho tirados dos GUIDs (mc-<baralho>-NNN), para o mapa de aulas
+const slugsDosBaralhos = () => {
+  const m = new Map();
+  Cartoes.notas.forEach((n) => {
+    if (n.apagada || !String(n.origem || "").startsWith("lote:")) return;
+    const x = /^g_mc-(.+)-\d+$/.exec(n.id);
+    if (x) { if (!m.has(n.baralho)) m.set(n.baralho, new Set()); m.get(n.baralho).add(x[1]); }
+  });
+  return m;
+};
 // cards antigos agrupados pelo baralho principal (o primeiro nível), do maior para o menor
 const gruposAntigos = (lista) => {
   const g = new Map();
@@ -1953,7 +2000,7 @@ function LotesClaude({ cfg, setCfg, concluido, blocos = [] }) {
   const escolhidos = antigos.filter((n) => !fora.has(String(n.baralho || "Sem baralho").split("::")[0] || "Sem baralho"));
   // depois de importar ou retirar: os flashcards do app passam a valer no plano e cada aula aponta para os baralhos que existem aqui
   const refazerAssociacao = (decidiu) => setCfg((c) => ({ ...c, cartoes: { ...cfgCartoes(c), ativo: true, ...(decidiu ? { antigosDecididos: true } : {}) },
-    ankiMapa: remapearBaralhos(c.ankiMapa || {}, blocos, baralhosDoApp()) }));
+    ankiMapa: remapearBaralhos(c.ankiMapa || {}, blocos, baralhosDoApp(), slugsDosBaralhos()) }));
   const retirar = async () => {
     // relido na hora: uma nota que a importação acabou de transformar em cartão de lote (mesmo id) não é mais antiga
     const ids = new Set(escolhidos.map((n) => n.id)), alvo = Cartoes.antigos().filter((n) => ids.has(n.id));
