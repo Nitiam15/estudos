@@ -236,6 +236,9 @@ A aba **Cartões** guarda e agenda os flashcards no próprio app, sem depender d
   backup dos cartões; as respostas continuam guardadas e **Cartões › Ajustes › Cards antigos › Restaurar** desfaz.
   **Manter todos** encerra a pergunta (**Rever**, em Ajustes, reabre). Os baralhos dos lotes são associados sozinhos
   às aulas do plano, sem tirar associações que já existiam.
+- **Cartões por dia (2.8)**: no fim da aba Cartões, um gráfico como o do Anki: barras por dia com novos (primeira
+  resposta), reforços (outra resposta no mesmo dia) e revisões, em 1 mês, 3 meses ou 1 ano (este por semana), em
+  quantidade ou tempo. Toque numa barra para ver o dia; abaixo, dias estudados, total e médias, e "ver em tabela".
 - **Ordem dos cartões novos (2.7)**: primeiro os baralhos da aula assistida mais recente; depois os das outras aulas
   assistidas nos últimos 14 dias, da mais recente para a mais antiga; depois a ordem do curso, que vem do lote
   (`posicao` de cada nota). Vale dentro do limite diário de novos; ao estudar um baralho só, segue a ordem dele.

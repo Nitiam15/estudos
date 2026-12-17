@@ -1617,7 +1617,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 
 "use strict";
 const { useState, useEffect, useMemo, useCallback, useRef } = React;
-const APP_VERSION = "2.7.0";
+const APP_VERSION = "2.7.1";
 /* ============================================================
    PLANEJAMENTO DE ESTUDOS — provas de residência (Unifesp e USP-SP)
    Cronograma padrão: MEDPlanner | MEDCURSO 2026 (Notion); outro curso entra pelo importador
@@ -6426,6 +6426,38 @@ const Cartoes = {
         });
         return n;
     },
+    // respostas por dia de estudo: novo (primeira resposta do cartão), reforço (outra resposta no mesmo dia da anterior)
+    // e revisão (resposta em dia posterior, ou a primeira de um cartão que já veio estudado do Anki); com o tempo gasto
+    historicoDiario() {
+        if (this._histMemo && this._histMemo[0] === this.versao)
+            return this._histMemo[1];
+        // dia como número inteiro (o mesmo de diaDeEstudo, sem criar uma data por resposta): rápido com dezenas de milhares
+        const porNum = new Map(), MS = { novo: "msNovo", reforco: "msReforco", revisao: "msRevisao" };
+        this.porCartao.forEach((l, id) => {
+            const [nid, ord] = id.split(":"), nota = this.notas.get(nid), b = nota && nota.base && nota.base[ord];
+            const jaEstudado = !!(b && b.state !== undefined && b.state !== FSRSLIB.State.New);
+            let diaAnt = null;
+            for (let i = 0; i < l.length; i++) {
+                const [ts, n, , ms] = l[i];
+                if (!(n >= 1 && n <= 4))
+                    continue;
+                const dia = numDia(ts), tipo = i === 0 && !jaEstudado ? "novo" : dia === diaAnt ? "reforco" : "revisao";
+                let d = porNum.get(dia);
+                if (!d) {
+                    d = { novo: 0, reforco: 0, revisao: 0, msNovo: 0, msReforco: 0, msRevisao: 0, erros: 0 };
+                    porNum.set(dia, d);
+                }
+                d[tipo]++;
+                d[MS[tipo]] += Math.min(ms || 0, 120e3);
+                if (n === 1)
+                    d.erros++;
+                diaAnt = dia;
+            }
+        });
+        const dias = new Map([...porNum].map(([k, d]) => [dataDeNum(k), d]));
+        this._histMemo = [this.versao, dias];
+        return dias;
+    },
     // tempo médio por cartão (últimas 500 respostas; 10 s até haver histórico)
     segundosPorCartao() {
         if (this._segMemo && this._segMemo[0] === this.revisoes && this._segMemo[1] === this.versao)
@@ -8658,11 +8690,137 @@ function PainelCartoes({ cfg, setCfg, estudar, editar, blocos }) {
                 " s por cart\u00E3o ",
                 Cartoes.revisoes.size ? "pela sua média" : "(estimativa inicial)",
                 ".")),
+        React.createElement(GraficoCartoes, null),
         React.createElement("div", { style: { ...nota(10), textAlign: "center" } },
             r.total,
             " cart\u00F5es \u00B7 ",
             Sync.user ? (st === "ligado" ? "sincronizando com a sua conta" : st || "aguardando a conexão") : "só neste aparelho (entre na conta em Dados para sincronizar)")));
 }
+// Cartões por dia, como o gráfico de revisões do Anki: barras empilhadas (novos, reforços do dia, revisões), período
+// de 1 mês, 3 meses ou 1 ano (este por semana), em quantidade ou tempo; toque numa barra para ver o dia.
+// Cores validadas para daltonismo sobre a superfície do cartão (azul, laranja, verde-água).
+const SERIES_CARTOES = [["novo", "Novos", "#338ced", "novo"], ["reforco", "Reforços", "#e76624", "reforço"], ["revisao", "Revisões", "#00a888", "revisão"]];
+const PERIODOS_CARTOES = [[30, "1 mês"], [91, "3 meses"], [365, "1 ano"]];
+function GraficoCartoes() {
+    const v = useCartoes();
+    const [periodo, setPeriodo] = useState(30), [tempo, setTempo] = useState(false), [sel, setSel] = useState(null), [tabela, setTabela] = useState(false);
+    const dados = useMemo(() => {
+        const hist = Cartoes.historicoDiario(), hoje = diaDeEstudo(Date.now()), porSemana = periodo > 120;
+        const passo = porSemana ? 7 : 1, n = Math.ceil(periodo / passo), barras = [];
+        for (let i = n - 1; i >= 0; i--) {
+            const fim = addDays(hoje, -i * passo), ini = addDays(fim, -(passo - 1));
+            const b = { ini, fim, novo: 0, reforco: 0, revisao: 0, msNovo: 0, msReforco: 0, msRevisao: 0, erros: 0, dias: 0 };
+            for (let k = 0; k < passo; k++) {
+                const d = hist.get(addDays(ini, k));
+                if (!d)
+                    continue;
+                b.dias++;
+                Object.keys(d).forEach((x) => { b[x] += d[x]; });
+            }
+            barras.push(b);
+        }
+        const valor = (b, k) => (tempo ? b["ms" + k[0].toUpperCase() + k.slice(1)] / 60e3 : b[k]);
+        const total = (b) => SERIES_CARTOES.reduce((a, [k]) => a + valor(b, k), 0);
+        let diasEstudados = 0, cartoes = 0, ms = 0;
+        for (let k = 0; k < periodo; k++) {
+            const d = hist.get(addDays(hoje, -k));
+            if (d) {
+                diasEstudados++;
+                cartoes += d.novo + d.reforco + d.revisao;
+                ms += d.msNovo + d.msReforco + d.msRevisao;
+            }
+        }
+        return { barras, valor, total, porSemana, diasEstudados, cartoes, ms, max: Math.max(1, ...barras.map(total)) };
+    }, [v, periodo, tempo]);
+    useEffect(() => setSel(null), [periodo, tempo]);
+    if (!Cartoes.historicoDiario().size)
+        return null;
+    const W = 340, H = 150, esq = 30, base = H - 18, n = dados.barras.length, larg = (W - esq) / n, gap = n > 60 ? 1 : 2;
+    // escala "redonda" para as linhas de grade
+    const passoY = (() => { const bruto = dados.max / 3, p = 10 ** Math.floor(Math.log10(bruto)); return [1, 2, 5, 10].map((m) => m * p).find((x) => x >= bruto) || p; })();
+    const topo = Math.ceil(dados.max / passoY) * passoY, y = (x) => base - (x / topo) * (base - 8);
+    const fmtV = (x) => (tempo ? (x >= 60 ? `${Math.floor(x / 60)}h${String(Math.round(x % 60)).padStart(2, "0")}` : `${Math.round(x)} min`) : String(Math.round(x)));
+    const rot = (b) => (dados.porSemana ? `semana de ${fmtCurto(b.ini)}` : fmtCurto(b.fim));
+    const b = sel !== null ? dados.barras[sel] : null;
+    const seg = (o, rotulo, at, set) => (React.createElement("div", { role: "group", "aria-label": rotulo, style: { display: "flex", border: `1px solid ${C.line}`, borderRadius: 8, overflow: "hidden" } }, o.map(([k, t]) => React.createElement("button", { key: t, "aria-pressed": at === k, onClick: () => set(k), style: { border: "none", padding: "6px 9px", fontSize: 12, cursor: "pointer",
+            fontFamily: SANS, background: at === k ? C.acentoSuave : "transparent", color: at === k ? C.acento : C.ink2, fontWeight: at === k ? 650 : 450 } }, t))));
+    const ticks = [0, Math.floor((n - 1) / 2), n - 1];
+    return (React.createElement("div", { style: { ...CARTAO, marginTop: 10 } },
+        React.createElement("div", { style: { fontFamily: SERIF, fontSize: 16 } }, "Cart\u00F5es por dia"),
+        React.createElement("div", { style: { display: "flex", justifyContent: "space-between", gap: 8, marginTop: 8, flexWrap: "wrap" } },
+            seg(PERIODOS_CARTOES, "Período", periodo, setPeriodo),
+            seg([[false, "Cartões"], [true, "Tempo"]], "Medida", tempo, setTempo)),
+        React.createElement("div", { style: { display: "flex", gap: 12, marginTop: 10, fontSize: 12, color: C.ink2, flexWrap: "wrap" } }, SERIES_CARTOES.map(([k, t, cor]) => React.createElement("span", { key: k, style: { display: "inline-flex", alignItems: "center", gap: 5 } },
+            React.createElement("span", { "aria-hidden": "true", style: { width: 9, height: 9, borderRadius: 2, background: cor } }),
+            t))),
+        React.createElement("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Cartões por dia: ${dados.cartoes} respostas em ${dados.diasEstudados} dias estudados`, style: { width: "100%", height: "auto", marginTop: 6, display: "block", touchAction: "manipulation" } },
+            [1, 2, 3].map((k) => k * passoY <= topo && React.createElement("g", { key: k },
+                React.createElement("line", { x1: esq, x2: W, y1: y(k * passoY), y2: y(k * passoY), stroke: C.line, strokeWidth: "1" }),
+                React.createElement("text", { x: esq - 4, y: y(k * passoY) + 3.5, textAnchor: "end", fontSize: "9.5", fill: C.ink2, fontFamily: SANS }, fmtV(k * passoY)))),
+            dados.barras.map((bb, i) => {
+                let topoAcum = base;
+                const x = esq + i * larg + gap / 2, w = Math.max(1, larg - gap);
+                const partes = SERIES_CARTOES.map(([k, , cor]) => {
+                    const val = dados.valor(bb, k);
+                    if (!val)
+                        return null;
+                    const h = Math.max(1, base - y(val)), yy = topoAcum - h;
+                    topoAcum = yy - (w > 3 ? 1 : 0);
+                    return React.createElement("rect", { key: k, x: x, y: yy, width: w, height: h, fill: cor, rx: w > 5 ? 1.5 : 0 });
+                });
+                return React.createElement("g", { key: i, opacity: sel === null || sel === i ? 1 : 0.45 },
+                    partes,
+                    React.createElement("rect", { x: esq + i * larg, y: 0, width: larg, height: base, fill: "transparent", style: { cursor: "pointer" }, onClick: () => setSel(sel === i ? null : i), onMouseEnter: () => setSel(i) },
+                        React.createElement("title", null, `${rot(bb)}: ${fmtV(dados.total(bb))}`)));
+            }),
+            React.createElement("line", { x1: esq, x2: W, y1: base, y2: base, stroke: C.contorno, strokeWidth: "1" }),
+            ticks.map((i) => React.createElement("text", { key: i, x: esq + i * larg + larg / 2, y: H - 4, fontSize: "9.5", fill: C.ink2, fontFamily: SANS, textAnchor: i === 0 ? "start" : i === n - 1 ? "end" : "middle" }, fmtCurto(dados.barras[i].fim)))),
+        React.createElement("div", { "aria-live": "polite", style: { minHeight: 34, fontSize: 12.5, marginTop: 4 } }, b ? React.createElement(React.Fragment, null,
+            React.createElement("b", null, rot(b)),
+            dados.total(b) ? React.createElement(React.Fragment, null,
+                ": ",
+                SERIES_CARTOES.map(([k, t, , um]) => `${fmtV(dados.valor(b, k))} ${tempo ? "de " + t.toLowerCase() : dados.valor(b, k) === 1 ? um : t.toLowerCase()}`).join(" · "),
+                !tempo && b.erros ? ` · ${b.erros} “errei”` : "") : ": sem estudo")
+            : React.createElement("span", { style: { color: C.ink2 } },
+                "Toque numa barra para ver o ",
+                dados.porSemana ? "período" : "dia",
+                ".")),
+        React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px 12px", fontSize: 12.5, marginTop: 6 } },
+            React.createElement("span", { style: { color: C.ink2 } }, "Dias estudados"),
+            React.createElement("span", null,
+                dados.diasEstudados,
+                " de ",
+                periodo,
+                " (",
+                Math.round((100 * dados.diasEstudados) / periodo),
+                "%)"),
+            React.createElement("span", { style: { color: C.ink2 } }, "Total"),
+            React.createElement("span", null,
+                dados.cartoes,
+                " cart\u00F5es \u00B7 ",
+                fmtMinCurto(dados.ms / 60e3)),
+            React.createElement("span", { style: { color: C.ink2 } }, "M\u00E9dia por dia estudado"),
+            React.createElement("span", null, dados.diasEstudados ? `${Math.round(dados.cartoes / dados.diasEstudados)} cartões · ${fmtMinCurto(dados.ms / 60e3 / dados.diasEstudados)}` : "–"),
+            React.createElement("span", { style: { color: C.ink2 } }, "M\u00E9dia no per\u00EDodo"),
+            React.createElement("span", null,
+                Math.round(dados.cartoes / periodo),
+                " cart\u00F5es por dia")),
+        React.createElement("button", { onClick: () => setTabela(!tabela), "aria-expanded": tabela, style: { border: "none", background: "none", color: C.acento, fontSize: 12.5,
+                cursor: "pointer", padding: "10px 0 0", fontFamily: SANS } }, tabela ? "esconder a tabela" : "ver em tabela"),
+        tabela && React.createElement("table", { style: { width: "100%", fontSize: 12, marginTop: 6, borderCollapse: "collapse" } },
+            React.createElement("thead", null,
+                React.createElement("tr", { style: { color: C.ink2, textAlign: "right" } },
+                    React.createElement("th", { style: { textAlign: "left", fontWeight: 450 } }, dados.porSemana ? "Semana" : "Dia"),
+                    SERIES_CARTOES.map(([k, t]) => React.createElement("th", { key: k, style: { fontWeight: 450 } }, t)),
+                    React.createElement("th", { style: { fontWeight: 450 } }, "Tempo"))),
+            React.createElement("tbody", null, [...dados.barras].reverse().filter((x) => x.novo + x.reforco + x.revisao).map((x) => (React.createElement("tr", { key: x.ini, style: { textAlign: "right", borderTop: `1px solid ${C.line}` } },
+                React.createElement("td", { style: { textAlign: "left", padding: "4px 0" } }, rot(x)),
+                React.createElement("td", null, x.novo),
+                React.createElement("td", null, x.reforco),
+                React.createElement("td", null, x.revisao),
+                React.createElement("td", null, fmtMinCurto((x.msNovo + x.msReforco + x.msRevisao) / 60e3)))))))));
+}
+const fmtMinCurto = (m) => (m >= 60 ? `${Math.floor(m / 60)} h ${String(Math.round(m % 60)).padStart(2, "0")}` : `${Math.max(m > 0 ? 1 : 0, Math.round(m))} min`);
 // linha do cartão "Hoje" (aba Semana)
 function LinhaFlashHoje({ dia, estudar }) {
     const v = useCartoes();
