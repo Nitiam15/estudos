@@ -2264,7 +2264,7 @@ function GraficoCartoes() {
   // escala "redonda" para as linhas de grade
   const passoY = (() => { const bruto = dados.max / 3, p = 10 ** Math.floor(Math.log10(bruto)); return [1, 2, 5, 10].map((m) => m * p).find((x) => x >= bruto) || p; })();
   const topo = Math.ceil(dados.max / passoY) * passoY, y = (x) => base - (x / topo) * (base - 8);
-  const fmtV = (x) => (tempo ? (x >= 60 ? `${Math.floor(x / 60)}h${String(Math.round(x % 60)).padStart(2, "0")}` : `${Math.round(x)} min`) : String(Math.round(x)));
+  const fmtV = (x) => { const r = Math.round(x); return tempo ? (r >= 60 ? `${Math.floor(r / 60)}h${String(r % 60).padStart(2, "0")}` : `${r} min`) : String(r); };
   const rot = (b) => (dados.porSemana ? `semana de ${fmtCurto(b.ini)}` : fmtCurto(b.fim));
   const b = sel !== null ? dados.barras[sel] : null;
   const seg = (o, rotulo, at, set) => (
@@ -2326,7 +2326,8 @@ function GraficoCartoes() {
     </div>
   );
 }
-const fmtMinCurto = (m) => (m >= 60 ? `${Math.floor(m / 60)} h ${String(Math.round(m % 60)).padStart(2, "0")}` : `${Math.max(m > 0 ? 1 : 0, Math.round(m))} min`);
+// (arredonda antes de separar horas e minutos: 119,6 min = 2 h 00, não 1 h 60)
+const fmtMinCurto = (m) => { const r = Math.round(m); return r >= 60 ? `${Math.floor(r / 60)} h ${String(r % 60).padStart(2, "0")}` : `${Math.max(m > 0 ? 1 : 0, r)} min`; };
 
 // linha do cartão "Hoje" (aba Semana)
 function LinhaFlashHoje({ dia, estudar }) {

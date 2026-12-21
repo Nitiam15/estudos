@@ -198,6 +198,20 @@ A **meta da semana** continua em pontos e é fixada no sábado. Ela só muda no 
 nesse caso o app mostra a meta inicial e a ajustada. O cartão **Hoje** mostra o que cabe nos minutos do dia, e
 cada item do restante da meta traz o dia sugerido.
 
+**Meta da semana e plano do dia compatíveis (2.8).** As duas usam os mesmos minutos de cada dia: a capacidade da
+semana nunca passa da soma dos dias, e o plano dos dias soma exatamente a meta (só as aulas da própria semana, que
+entram mesmo acima da capacidade, podem passar). Fora do internato, os pontos da semana são espalhados
+igualmente pelos 7 dias (27 pontos × 18 min = 69 min por dia). Item maior que o tempo de um dia (uma aula de 1 h 30
+em dias de 1 h 09) é **dividido em partes** pelos dias seguintes ("parte 1 de 2"); o ✓ de uma parte guarda só os
+minutos dela, e o item dá os pontos quando a última parte é concluída (ou com **concluir tudo**). Parte feita pode
+ser desfeita. Para não picar um item em partes de poucos minutos, um dia pode passar até 9 min do tempo dele. Só o
+que não cabe na soma dos dias que restam fica marcado como "além do tempo do dia", no último dia.
+
+Com os **flashcards do app** ligados, o tempo previsto deles fora das revisões do plano (a média dos próximos 7 dias,
+revista uma vez por semana, no sábado) sai de cada dia do internato, na meta e no plano do dia. O cartão Hoje mostra
+o tempo do dia, a parte dos flashcards e o que fica para o plano. Fora do internato, a meta é de pontos fixos e os
+flashcards ficam além dela. Em Dados › Capacidade semanal dá para recalcular esse tempo na hora.
+
 ## Flashcards no app
 
 A aba **Cartões** guarda e agenda os flashcards no próprio app, sem depender do Anki depois da importação.
@@ -236,7 +250,7 @@ A aba **Cartões** guarda e agenda os flashcards no próprio app, sem depender d
   backup dos cartões; as respostas continuam guardadas e **Cartões › Ajustes › Cards antigos › Restaurar** desfaz.
   **Manter todos** encerra a pergunta (**Rever**, em Ajustes, reabre). Os baralhos dos lotes são associados sozinhos
   às aulas do plano, sem tirar associações que já existiam.
-- **Cartões por dia (2.8)**: no fim da aba Cartões, um gráfico como o do Anki: barras por dia com novos (primeira
+- **Cartões por dia (2.7.1)**: no fim da aba Cartões, um gráfico como o do Anki: barras por dia com novos (primeira
   resposta), reforços (outra resposta no mesmo dia) e revisões, em 1 mês, 3 meses ou 1 ano (este por semana), em
   quantidade ou tempo. Toque numa barra para ver o dia; abaixo, dias estudados, total e médias, e "ver em tabela".
 - **Ordem dos cartões novos (2.7)**: primeiro os baralhos da aula assistida mais recente; depois os das outras aulas
