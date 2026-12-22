@@ -74,6 +74,12 @@ Em cada aparelho, **com internet**:
 2. Entre com **a mesma conta** nos dois (Google, ou e-mail e senha).
 3. No segundo aparelho, o app avisa que a conta já tem progresso: toque em **OK** para usá-lo.
 
+**Botão voltar (Android, 2.8.1).** O voltar do celular não fecha mais o app: fecha o que estiver aberto por cima
+(imagem ampliada, avaliação de cartão, editor, sessão de estudo) e, sem nada aberto, leva para a aba **Semana**; na
+Semana, fica nela. No editor com texto digitado, pergunta antes de descartar, como o ✕. O Chrome só deixa o app
+segurar o voltar depois de algum toque na tela: logo ao abrir, antes de tocar em qualquer coisa, o voltar ainda pode
+fechar o app. Depois de um toque, aguenta 20 voltar seguidos sem tocar de novo.
+
 A partir daí o app abre e salva sem internet. As marcações feitas offline são enviadas quando a conexão volta,
 e o cabeçalho mostra o estado: *sincronizado*, *enviando alterações* ou *offline · salvo no aparelho*.
 
@@ -344,6 +350,13 @@ No primeiro acesso de cada semana, se houver aulas bônus na agenda, o app pergu
 
 O progresso não é afetado: ele fica guardado no aparelho e no Firebase, separado do código.
 
+**Desempenho (2.8.1).** Medido com os 2.872 cartões dos lotes e o histórico de respostas simulado até a época da
+prova (27 mil respostas), num navegador com a CPU limitada a 1/4 (celular médio), a 2.8.1 abre a tela cerca de
+0,1 s antes, mostra os flashcards de hoje até 0,2 s antes e responde a um cartão em ~50 ms (eram ~160 ms, com picos de
+250 ms). Para isso: o estado de cada cartão só é refeito quando as respostas dele mudam; o vencimento calculado fica
+guardado no aparelho para a próxima abertura; durante a sessão de estudo, o que fica por baixo (aba Cartões, plano,
+gráfico) espera a sessão fechar para se atualizar; e a página carrega o código compactado (`app.min.js`).
+
 **Ícone do app instalado.** O Chrome só troca o ícone de um app já instalado quando o arquivo do ícone muda de
 nome (a partir da 1.8 os ícones são `icone-*-v2.png`) e, mesmo assim, no tempo dele:
 - *Computador (Chrome 144+)*: menu **⋮** do app → **Revisar atualização do app** (aparece quando há ícone novo)
@@ -373,8 +386,9 @@ nome (a partir da 1.8 os ícones são `icone-*-v2.png`) e, mesmo assim, no tempo
 
 | Arquivo | Função |
 |---|---|
-| `index.html`, `app.js` | o aplicativo |
-| `vendor/react.js` | biblioteca React, incluída para funcionar offline |
+| `index.html`, `app.min.js` | o aplicativo (a página carrega o `app.min.js`, compactado) |
+| `app.js` | o mesmo código, legível (para conferir e para os testes); `node fonte/build.js` gera os dois |
+| `vendor/react.js` | biblioteca React 19.2.6 (compactada), incluída para funcionar offline |
 | `vendor/anki-leitor.js`, `vendor/sql-wasm.*` | leitura da coleção do Anki no próprio aparelho (sql.js 1.12) |
 | `sw.js` | funcionamento offline e controle de versões |
 | `version.json` | versão publicada (usada para detectar atualizações) |

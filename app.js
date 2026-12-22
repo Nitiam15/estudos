@@ -1617,7 +1617,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 
 "use strict";
 const { useState, useEffect, useMemo, useCallback, useRef } = React;
-const APP_VERSION = "2.8.0";
+const APP_VERSION = "2.8.1";
 /* ============================================================
    PLANEJAMENTO DE ESTUDOS — provas de residência (Unifesp e USP-SP)
    Cronograma padrão: MEDPlanner | MEDCURSO 2026 (Notion); outro curso entra pelo importador
@@ -1626,6 +1626,24 @@ const APP_VERSION = "2.8.0";
    Capacidade: minutos por dia, a partir dos blocos do internato e da escala de cada mês
    (cada ponto vale "minPorPonto" minutos); sem internato configurado, pontos fixos por semana
    ============================================================ */
+/* ---------- botão voltar do celular ---------- */
+// O voltar nunca fecha o app: fecha o que estiver aberto por cima (imagem ampliada, avaliação, editor, sessão de
+// estudo) e, sem nada aberto, leva para a aba Semana, a tela inicial; na Semana, só sobe para o topo. Cada tela por
+// cima registra o que o voltar faz nela (useVoltar); vale a última aberta. Para o navegador não sair do app, o
+// histórico ganha entradas "de guarda". O Chrome pula entradas criadas sem um toque do usuário, então elas são
+// repostas a cada toque, até GUARDAS_VOLTAR: cada voltar seguido, sem tocar na tela, gasta uma.
+const GUARDAS_VOLTAR = 20;
+const Voltar = {
+    pilha: [],
+    registrar(fn) { const e = { fn }; this.pilha.push(e); return () => { const i = this.pilha.indexOf(e); if (i >= 0)
+        this.pilha.splice(i, 1); }; },
+    topo() { return this.pilha[this.pilha.length - 1]; },
+};
+function useVoltar(ativo, fn) {
+    const ref = useRef(fn);
+    ref.current = fn;
+    useEffect(() => (ativo ? Voltar.registrar(() => ref.current()) : undefined), [ativo]);
+}
 // Tema no estilo do Claude em modo noturno, em tons suaves: cinzas quentes, texto marfim e acento terracota
 // (todas as cores de texto passam no contraste mínimo WCAG AA de 4,5:1 sobre os fundos usados)
 const C = {
@@ -1673,8 +1691,16 @@ function dataISO(ms) {
         return iso(new Date(ms));
     }
 }
-const fmt = (s) => parse(s).toLocaleDateString("pt-BR", { day: "2-digit", month: "short" });
-const fmtCurto = (s) => parse(s).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+// datas formatadas uma vez por dia e guardadas (toLocaleDateString monta um formatador a cada chamada, e o plano e o
+// gráfico chamam centenas de vezes)
+const memoData = (f) => { const m = new Map(); return (s) => { let v = m.get(s); if (v === undefined) {
+    v = f(s);
+    if (m.size > 4000)
+        m.clear();
+    m.set(s, v);
+} return v; }; };
+const fmt = memoData((s) => parse(s).toLocaleDateString("pt-BR", { day: "2-digit", month: "short" }));
+const fmtCurto = memoData((s) => parse(s).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }));
 // a semana de estudo começa no sábado, acompanhando a liberação das aulas do Medcurso
 const sabado = (s) => { const d = parse(s); return addDays(s, -((d.getDay() + 1) % 7)); };
 const rotuloSemana = (s) => `${fmt(s)} a ${fmt(addDays(s, 6))}`;
@@ -4514,6 +4540,44 @@ function App() {
         document.addEventListener("visibilitychange", v);
         return () => { clearInterval(t); document.removeEventListener("visibilitychange", v); };
     }, [pronto, lerAnki]);
+    // botão voltar (ver Voltar): sem nada aberto por cima, volta para a Semana; nunca sai do app
+    useEffect(() => {
+        try {
+            history.scrollRestoration = "manual";
+        }
+        catch { /* navegador antigo */ }
+        const nivel = () => (history.state && history.state.voltarGuarda) || 0;
+        let atualN = nivel();
+        const repor = () => {
+            if (nivel() >= GUARDAS_VOLTAR)
+                return;
+            for (let g = nivel() + 1; g <= GUARDAS_VOLTAR; g++)
+                history.pushState({ voltarGuarda: g }, "");
+            atualN = GUARDAS_VOLTAR;
+        };
+        const aoVoltar = () => {
+            const n = nivel(), avancou = n > atualN;
+            atualN = n;
+            if (avancou)
+                return; // "avançar" do navegador para uma guarda: nada a fazer
+            const t = Voltar.topo();
+            if (t)
+                t.fn();
+            else {
+                setAba("semana");
+                window.scrollTo(0, 0);
+            }
+        };
+        // uma guarda já na abertura: o Chrome pode pulá-la (ainda sem toque), mas não custa
+        if (nivel() === 0) {
+            history.pushState({ voltarGuarda: 1 }, "");
+            atualN = 1;
+        }
+        window.addEventListener("pointerdown", repor, true);
+        window.addEventListener("keydown", repor, true);
+        window.addEventListener("popstate", aoVoltar);
+        return () => { window.removeEventListener("pointerdown", repor, true); window.removeEventListener("keydown", repor, true); window.removeEventListener("popstate", aoVoltar); };
+    }, []);
     // link da chave dos lotes do Claude (#chave-lotes=…): a chave fica na configuração (vale para todos os aparelhos)
     // e sai do endereço; o trecho depois do # não vai para o servidor
     useEffect(() => {
@@ -4746,6 +4810,7 @@ function BarraAnki({ fonte, msg, ler, dono }) {
 const GRUPOS_VIRADA = [["aula", "Aulas"], ["questoes", "Questões"], ["revisao", "Revisões · flashcards"], ["bonus", "Aulas bônus"]];
 // moldura comum às duas etapas do painel
 function Modal({ rotulo, topo, titulo, texto, children, rodape }) {
+    useVoltar(true, () => { }); // pede uma escolha: o voltar não muda a aba por baixo
     return (React.createElement("div", { role: "dialog", "aria-modal": "true", "aria-label": rotulo, style: { position: "fixed", inset: 0, zIndex: 50, background: C.veu, display: "flex",
             alignItems: "flex-start", justifyContent: "center", overflowY: "auto", padding: "28px 12px" } },
         React.createElement("div", { style: { background: C.surface, width: "100%", maxWidth: 460, padding: "18px 16px 0", border: `1px solid ${C.line}`,
@@ -6220,6 +6285,9 @@ const cartaoVazio = (ms) => FSRSLIB.createEmptyCard(new Date(ms));
 // estado gravado (datas como número) <-> cartão do ts-fsrs
 const paraGravar = (c) => ({ ...c, due: c.due.getTime(), last_review: c.last_review ? c.last_review.getTime() : null });
 const doGravado = (g) => ({ ...g, due: new Date(g.due), last_review: g.last_review ? new Date(g.last_review) : undefined });
+// estado guardado de um cartão (núcleo + último passo, com a chave da configuração em que foi calculado)
+const nucleoParaGravar = (n) => ({ ...n, antes: paraGravar(n.antes), fim: n.fim ? { ...n.fim, card: paraGravar(n.fim.card) } : null });
+const nucleoDoGravado = (v) => ({ ...v, antes: doGravado(v.antes), fim: v.fim && v.fim.card ? { ...v.fim, card: doGravado(v.fim.card) } : null });
 /* ---------- exibição: modelos, omissão de palavras e oclusão de imagem ---------- */
 const MODELOS_APP = {
     m_basico: { id: "m_basico", nome: "Básico", tipo: 0, campos: ["Frente", "Verso"],
@@ -6472,7 +6540,7 @@ const Cartoes = {
                 modelos.forEach(([k, v]) => this.modelos.set(k, v));
                 revisoes.forEach(([k, v]) => this.revisoes.set(k, v));
                 nucleos.forEach(([k, v]) => { if (v && v.antes)
-                    this.nucleos.set(k, { ...v, antes: doGravado(v.antes) }); });
+                    this.nucleos.set(k, nucleoDoGravado(v)); });
             }
             catch (e) {
                 this.erro = "Armazenamento do aparelho indisponível: " + (e && e.message);
@@ -6499,6 +6567,7 @@ const Cartoes = {
         p.forEach((l) => l.sort((a, b) => a[0] - b[0] || (a[2] < b[2] ? -1 : 1)));
         this.porCartao = p;
         this.estados = new Map();
+        this._tempos = null;
     },
     // todos os cartões existentes: [{ id, nota, ord, modelo }]
     cartoes() {
@@ -6537,15 +6606,37 @@ const Cartoes = {
         this._agendarGravacao();
         return n;
     },
+    // (atalho: a mesma nota e a mesma lista de respostas, do mesmo tamanho, dão o mesmo estado; as respostas novas entram
+    // no fim da lista e as removidas trocam a lista, então não é preciso refazer o núcleo a cada consulta)
     estado(c) {
-        const n = this.nucleo(c), memo = this.estados.get(c.id);
-        if (memo && memo.n === n)
+        const lista = this.porCartao.get(c.id), tam = lista ? lista.length : 0, memo = this.estados.get(c.id);
+        if (memo && memo.nota === c.nota && memo.lista === lista && memo.tam === tam)
             return memo;
+        const n = this.nucleo(c);
+        if (memo && memo.n === n) {
+            memo.nota = c.nota;
+            memo.lista = lista;
+            memo.tam = tam;
+            return memo;
+        }
         const b = c.nota.base && c.nota.base[c.ord];
-        if (this.ctx)
-            this.ctx.janela = null;
-        const card = n.ultimo ? aplicarResposta(n.antes, n.ultimo[0], n.ultimo[1], this.ctx, c.id) : n.antes;
-        const e = { card, n, suspenso: !!(b && b.suspenso), janela: this.ctx ? this.ctx.janela : null };
+        // o último passo (vencimento) depende da configuração e da escala: fica guardado com a chave delas e, na abertura
+        // seguinte com a mesma chave, não é refeito
+        let card, janela;
+        if (n.ultimo && this.ctx && n.fim && n.fim.chave === this.ctx.chave)
+            ({ card, janela } = n.fim);
+        else {
+            if (this.ctx)
+                this.ctx.janela = null;
+            card = n.ultimo ? aplicarResposta(n.antes, n.ultimo[0], n.ultimo[1], this.ctx, c.id) : n.antes;
+            janela = this.ctx ? this.ctx.janela : null;
+            if (n.ultimo && this.ctx) {
+                n.fim = { chave: this.ctx.chave, card, janela };
+                this._sujos.add(c.id);
+                this._agendarGravacao();
+            }
+        }
+        const e = { card, n, suspenso: !!(b && b.suspenso), janela, nota: c.nota, lista, tam };
         this.estados.set(c.id, e);
         return e;
     },
@@ -6556,7 +6647,7 @@ const Cartoes = {
             this._tGravar = null;
             const ids = [...this._sujos];
             this._sujos.clear();
-            const pares = ids.map((id) => { const n = this.nucleos.get(id); return [id, n ? { ...n, antes: paraGravar(n.antes) } : undefined]; });
+            const pares = ids.map((id) => { const n = this.nucleos.get(id); return [id, n ? nucleoParaGravar(n) : undefined]; });
             try {
                 await BancoCartoes.gravar("estados", pares);
             }
@@ -6602,6 +6693,13 @@ const Cartoes = {
     },
     // cartões novos que receberam a primeira resposta hoje (limite diário de novos)
     novosIntroduzidos(dia) {
+        if (this._novMemo && this._novMemo[0] === this.versao && this._novMemo[1] === dia && this._novMemo[2] === this.porCartao)
+            return this._novMemo[3];
+        const n = this._novosIntroduzidos(dia);
+        this._novMemo = [this.versao, dia, this.porCartao, n];
+        return n;
+    },
+    _novosIntroduzidos(dia) {
         const ini = inicioDoDia(dia);
         let n = 0;
         this.porCartao.forEach((l, id) => {
@@ -6646,22 +6744,23 @@ const Cartoes = {
         this._histMemo = [this.versao, dias];
         return dias;
     },
-    // tempo médio por cartão (últimas 500 respostas; 10 s até haver histórico)
+    // tempo médio por cartão (últimas 500 respostas; 10 s até haver histórico). _tempos: [horário, ms] de todas as
+    // respostas com tempo válido, em ordem de horário; a resposta nova entra no fim, e o resto refaz a lista
     segundosPorCartao() {
-        if (this._segMemo && this._segMemo[0] === this.revisoes && this._segMemo[1] === this.versao)
-            return this._segMemo[2];
-        const v = this._segundosPorCartao();
-        this._segMemo = [this.revisoes, this.versao, v];
-        return v;
-    },
-    _segundosPorCartao() {
-        const d = [];
-        this.revisoes.forEach((doc) => Object.values(doc || {}).forEach((r) => { if (Array.isArray(r) && r[3] > 0 && r[3] < 120e3)
-            d.push([r[1], r[3]]); }));
+        if (!this._tempos) {
+            const d = [];
+            this.revisoes.forEach((doc) => Object.values(doc || {}).forEach((r) => { if (Array.isArray(r) && r[3] > 0 && r[3] < 120e3)
+                d.push([r[1], r[3]]); }));
+            this._tempos = d.sort((x, y) => x[0] - y[0]);
+        }
+        const d = this._tempos;
         if (d.length < 20)
             return cfgCartoes(this.ctx && this.ctx.cfg).segundosPorCartao;
-        const ult = d.sort((a, b) => b[0] - a[0]).slice(0, 500);
-        return Math.max(4, Math.round(ult.reduce((a, x) => a + x[1], 0) / ult.length / 1000));
+        let s = 0;
+        const ini = Math.max(0, d.length - 500);
+        for (let i = ini; i < d.length; i++)
+            s += d[i][1];
+        return Math.max(4, Math.round(s / (d.length - ini) / 1000));
     },
     // minutos de flashcards previstos para cada dia: vencidos daquele dia (hoje inclui o que já foi feito hoje) + novos
     previsaoMinutos(diaIni, nDias, filtro = null) {
@@ -6679,12 +6778,21 @@ const Cartoes = {
                 return;
             }
             const revs = this.porCartao.get(c.id) || [];
-            // revisado hoje: conta no dia de hoje (para a reserva não mudar a cada resposta)
-            const deHoje = revs.some(([ts]) => ts >= ini && ts < ini + 86400e3);
+            // revisado hoje: conta no dia de hoje (para a reserva não mudar a cada resposta); a lista está em ordem de horário
+            let deHoje = false;
+            for (let i = revs.length - 1; i >= 0; i--) {
+                const ts = revs[i][0];
+                if (ts < ini)
+                    break;
+                if (ts < ini + 86400e3) {
+                    deHoje = true;
+                    break;
+                }
+            }
             const t = deHoje ? ini : Math.max(e.card.due.getTime(), ini);
             if (t >= fim)
                 return;
-            const d = diaDeEstudo(Math.max(t, ini) + 1);
+            const d = numDia(Math.max(t, ini) + 1);
             cont[d] = (cont[d] || 0) + 1;
         });
         // novos: até o limite do dia (hoje, descontando os já começados), enquanto houver; cada novo rende ~3 respostas
@@ -6694,7 +6802,7 @@ const Cartoes = {
             const d = addDays(diaIni, i), lim = i === 0 ? Math.max(0, cc.novosPorDia - this.novosIntroduzidos(diaIni)) : cc.novosPorDia;
             const nv = Math.min(resta, lim);
             resta -= nv;
-            const n = (cont[d] || 0) + nv * 3;
+            const n = (cont[numDeData(d)] || 0) + nv * 3;
             if (n)
                 out[d] = Math.round((n * seg) / 60);
         }
@@ -6714,7 +6822,9 @@ const Cartoes = {
                 return;
             const revs = this.porCartao.get(c.id) || [];
             const venc = e.card.state !== FSRSLIB.State.New && e.card.due.getTime() < fim ? 1 : 0;
-            const rev = revs.filter(([ts]) => ts >= inicio).length;
+            let rev = 0;
+            for (let i = revs.length - 1; i >= 0 && revs[i][0] >= inicio; i--)
+                rev++;
             aulas.forEach((a) => { const o = out[a] || (out[a] = { total: 0, pend: 0, rev: 0, em, app: true }); o.total++; o.pend += venc; o.rev += rev; });
         });
         return out;
@@ -6770,6 +6880,13 @@ const Cartoes = {
         const l = this.porCartao.get(c.id) || [];
         l.push([ts, nota, rid, Math.round(ms || 0)]);
         this.porCartao.set(c.id, l);
+        const msR = Math.round(ms || 0);
+        if (this._tempos && msR > 0 && msR < 120e3) {
+            if (this._tempos.length && this._tempos[this._tempos.length - 1][0] > ts)
+                this._tempos = null;
+            else
+                this._tempos.push([ts, msR]);
+        }
         this._desfazer.push({ docId, rid, cartao: c.id });
         if (this._desfazer.length > 20)
             this._desfazer.shift();
@@ -6786,6 +6903,7 @@ const Cartoes = {
         this.revisoes.set(u.docId, doc);
         const l = (this.porCartao.get(u.cartao) || []).filter((x) => x[2] !== u.rid);
         this.porCartao.set(u.cartao, l);
+        this._tempos = null;
         this._emit();
         await BancoCartoes.gravar("revisoes", [[u.docId, doc]]).catch(() => { });
         CartoesSync.gravarRevisao(u.docId, u.rid, null);
@@ -6990,14 +7108,18 @@ const Cartoes = {
             }
         });
         this.revisoes.set(docId, novo);
+        this._tempos = null;
         mudou.forEach((id) => this.estados.delete(id));
         this._emit();
         await BancoCartoes.gravar("revisoes", [[docId, novo]]).catch(() => { });
     },
 };
-function useCartoes() {
+// sempre = false: durante uma sessão de estudo, o que fica por baixo dela (aba Cartões, plano, gráfico) não se refaz a
+// cada resposta; atualiza uma vez quando a sessão fecha. A sessão usa sempre = true.
+function useCartoes(sempre = false) {
     const [v, setV] = useState(Cartoes.versao);
-    useEffect(() => Cartoes.on(setV), []);
+    useEffect(() => Cartoes.on((x) => { if (sempre || !Cartoes.emSessao)
+        setV(x); }), [sempre]);
     return v;
 }
 /* ---------- sincronização dos flashcards (Firestore) ---------- */
@@ -7684,10 +7806,12 @@ function proximoCartao(f, agora, ultimo, cartaoDe) {
         || outro(f.aprendendo.filter((c) => vence(c) <= agora + 20 * 60e3)) || null;
 }
 function TelaEstudo({ filtro, titulo, fechar, editar }) {
-    const v = useCartoes();
+    const v = useCartoes(true);
+    useEffect(() => { Cartoes.emSessao = true; return () => { Cartoes.emSessao = false; Cartoes._emit(); }; }, []);
     const [atual, setAtual] = useState(null), [verso, setVerso] = useState(false), [zoom, setZoom] = useState(null), [ocupado, setOcupado] = useState(false);
     const [ruim, setRuim] = useState(false), [avisoFb, setAvisoFb] = useState("");
     const inicio = useRef(Date.now()), ultimo = useRef(null), respondendo = useRef(false);
+    useVoltar(true, () => (zoom ? setZoom(null) : fechar())); // voltar do celular: fecha a imagem ampliada, depois a sessão
     // nota editada ou apagada durante a revisão: o cartão na tela acompanha
     useEffect(() => {
         if (!atual)
@@ -8045,6 +8169,7 @@ function EditorNota({ nota: original, fechar, sugestoes = [] }) {
             return;
         fechar();
     };
+    useVoltar(true, sair); // voltar do celular: como o ✕ (pergunta antes de descartar o que foi digitado)
     const apagar = async () => {
         if (!original || !window.confirm("Apagar esta nota e os cartões dela? O histórico de revisões continua guardado."))
             return;
@@ -8478,6 +8603,7 @@ function AvaliacoesAuto({ cfg }) {
 }
 // 👎: motivos (opcionais), comentário e ocultar o cartão
 function AvaliacaoRuim({ nota: alvo, fechar, salvo }) {
+    useVoltar(true, fechar);
     const f0 = alvo.feedback && alvo.feedback.nota === "ruim" ? alvo.feedback : null;
     const [motivos, setMotivos] = useState(f0 ? f0.motivos || [] : []), [comentario, setComentario] = useState(f0 ? f0.comentario || "" : "");
     const [ocultar, setOcultar] = useState(f0 ? !!f0.ocultar : true), [ocupado, setOcupado] = useState(false);

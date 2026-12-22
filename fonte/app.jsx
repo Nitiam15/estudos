@@ -1,5 +1,5 @@
 const { useState, useEffect, useMemo, useCallback, useRef } = React;
-const APP_VERSION = "2.8.0";
+const APP_VERSION = "2.8.1";
 
 /* ============================================================
    PLANEJAMENTO DE ESTUDOS — provas de residência (Unifesp e USP-SP)
@@ -9,6 +9,23 @@ const APP_VERSION = "2.8.0";
    Capacidade: minutos por dia, a partir dos blocos do internato e da escala de cada mês
    (cada ponto vale "minPorPonto" minutos); sem internato configurado, pontos fixos por semana
    ============================================================ */
+
+/* ---------- botão voltar do celular ---------- */
+// O voltar nunca fecha o app: fecha o que estiver aberto por cima (imagem ampliada, avaliação, editor, sessão de
+// estudo) e, sem nada aberto, leva para a aba Semana, a tela inicial; na Semana, só sobe para o topo. Cada tela por
+// cima registra o que o voltar faz nela (useVoltar); vale a última aberta. Para o navegador não sair do app, o
+// histórico ganha entradas "de guarda". O Chrome pula entradas criadas sem um toque do usuário, então elas são
+// repostas a cada toque, até GUARDAS_VOLTAR: cada voltar seguido, sem tocar na tela, gasta uma.
+const GUARDAS_VOLTAR = 20;
+const Voltar = {
+  pilha: [],
+  registrar(fn) { const e = { fn }; this.pilha.push(e); return () => { const i = this.pilha.indexOf(e); if (i >= 0) this.pilha.splice(i, 1); }; },
+  topo() { return this.pilha[this.pilha.length - 1]; },
+};
+function useVoltar(ativo, fn) {
+  const ref = useRef(fn); ref.current = fn;
+  useEffect(() => (ativo ? Voltar.registrar(() => ref.current()) : undefined), [ativo]);
+}
 
 // Tema no estilo do Claude em modo noturno, em tons suaves: cinzas quentes, texto marfim e acento terracota
 // (todas as cores de texto passam no contraste mínimo WCAG AA de 4,5:1 sobre os fundos usados)
@@ -52,8 +69,11 @@ function dataISO(ms) {
     return FMT_ISO.format(new Date(ms));
   } catch { return iso(new Date(ms)); }
 }
-const fmt = (s) => parse(s).toLocaleDateString("pt-BR", { day: "2-digit", month: "short" });
-const fmtCurto = (s) => parse(s).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+// datas formatadas uma vez por dia e guardadas (toLocaleDateString monta um formatador a cada chamada, e o plano e o
+// gráfico chamam centenas de vezes)
+const memoData = (f) => { const m = new Map(); return (s) => { let v = m.get(s); if (v === undefined) { v = f(s); if (m.size > 4000) m.clear(); m.set(s, v); } return v; }; };
+const fmt = memoData((s) => parse(s).toLocaleDateString("pt-BR", { day: "2-digit", month: "short" }));
+const fmtCurto = memoData((s) => parse(s).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }));
 // a semana de estudo começa no sábado, acompanhando a liberação das aulas do Medcurso
 const sabado = (s) => { const d = parse(s); return addDays(s, -((d.getDay() + 1) % 7)); };
 const rotuloSemana = (s) => `${fmt(s)} a ${fmt(addDays(s, 6))}`;
@@ -2289,6 +2309,29 @@ function App() {
     document.addEventListener("visibilitychange", v);
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", v); };
   }, [pronto, lerAnki]);
+  // botão voltar (ver Voltar): sem nada aberto por cima, volta para a Semana; nunca sai do app
+  useEffect(() => {
+    try { history.scrollRestoration = "manual"; } catch { /* navegador antigo */ }
+    const nivel = () => (history.state && history.state.voltarGuarda) || 0;
+    let atualN = nivel();
+    const repor = () => {
+      if (nivel() >= GUARDAS_VOLTAR) return;
+      for (let g = nivel() + 1; g <= GUARDAS_VOLTAR; g++) history.pushState({ voltarGuarda: g }, "");
+      atualN = GUARDAS_VOLTAR;
+    };
+    const aoVoltar = () => {
+      const n = nivel(), avancou = n > atualN; atualN = n;
+      if (avancou) return;   // "avançar" do navegador para uma guarda: nada a fazer
+      const t = Voltar.topo();
+      if (t) t.fn();
+      else { setAba("semana"); window.scrollTo(0, 0); }
+    };
+    // uma guarda já na abertura: o Chrome pode pulá-la (ainda sem toque), mas não custa
+    if (nivel() === 0) { history.pushState({ voltarGuarda: 1 }, ""); atualN = 1; }
+    window.addEventListener("pointerdown", repor, true); window.addEventListener("keydown", repor, true);
+    window.addEventListener("popstate", aoVoltar);
+    return () => { window.removeEventListener("pointerdown", repor, true); window.removeEventListener("keydown", repor, true); window.removeEventListener("popstate", aoVoltar); };
+  }, []);
   // link da chave dos lotes do Claude (#chave-lotes=…): a chave fica na configuração (vale para todos os aparelhos)
   // e sai do endereço; o trecho depois do # não vai para o servidor
   useEffect(() => {
@@ -2550,6 +2593,7 @@ function BarraAnki({ fonte, msg, ler, dono }) {
 const GRUPOS_VIRADA = [["aula", "Aulas"], ["questoes", "Questões"], ["revisao", "Revisões · flashcards"], ["bonus", "Aulas bônus"]];
 // moldura comum às duas etapas do painel
 function Modal({ rotulo, topo, titulo, texto, children, rodape }) {
+  useVoltar(true, () => {});   // pede uma escolha: o voltar não muda a aba por baixo
   return (
     <div role="dialog" aria-modal="true" aria-label={rotulo}
       style={{ position: "fixed", inset: 0, zIndex: 50, background: C.veu, display: "flex",
