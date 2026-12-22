@@ -314,7 +314,9 @@ const Cartoes = {
   // configuração que entra no agendamento (retenção, data da prova, internato e escala): mudou, recalcula tudo
   definirContexto(cfg, escala) {
     const cc = cfgCartoes(cfg), esc = escala || {};
-    const chaveCfg = estavel([cc.retencao, cfg.dataProva, cfg.internato, cfg.pontosSemana, cfg.minPorPonto]);
+    // (o tempo de estudo dos roteiros dos rodízios muda a capacidade dos dias: entra na chave)
+    const assin = typeof ASSIN_ESTUDO === "string" && ASSIN_ESTUDO ? [ASSIN_ESTUDO] : [];
+    const chaveCfg = estavel([cc.retencao, cfg.dataProva, cfg.internato, cfg.pontosSemana, cfg.minPorPonto, ...assin]);
     const c0 = this.ctx;
     if (c0 && c0.chaveCfg === chaveCfg) {
       c0.cfg = cfg;

@@ -1617,7 +1617,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 
 "use strict";
 const { useState, useEffect, useMemo, useCallback, useRef } = React;
-const APP_VERSION = "2.9.0";
+const APP_VERSION = "2.9.1";
 /* ============================================================
    PLANEJAMENTO DE ESTUDOS — provas de residência (Unifesp e USP-SP)
    Cronograma padrão: MEDPlanner | MEDCURSO 2026 (Notion); outro curso entra pelo importador
@@ -2039,16 +2039,27 @@ function blocosInternato(cfg) {
         const dias = Math.max(1, Math.round((Number(b.semanas) || 1) * 7));
         const ini = d, fim = addDays(d, dias - 1);
         d = addDays(fim, 1);
-        return { ...b, ini, fim };
+        // tempo de estudo do roteiro do rodízio (campo estudo do arquivo de roteiros), se houver
+        const r = roteiroDe({ nome: b.nome }, ROTEIROS_VIGENTES || ROTEIROS_EMBUTIDOS);
+        return { ...b, ini, fim, ...(r && r.estudo ? { estudo: r.estudo } : {}) };
     });
 }
-/* Roteiro de cada rodízio (horários fixos, aula sugerida e entregas), a partir do planejamento da disciplina.
-   Não muda os minutos de estudo: é a agenda do dia no cartão "Rodízio" da aba Semana. O bloco é reconhecido pelo nome
-   (casa), então vale para qualquer grupo. semana: dia da semana (1 = segunda) → { fixos: [[hora, o quê, onde]], aula }.
-   entregas: dia = dias corridos desde o início do bloco. O que foi marcado fica em cfg["entrega|<data do início>|<id>"],
-   uma chave por item, para dois aparelhos não se sobrescreverem.
-   O repositório é público: sem e-mails nem nomes de professores aqui. */
+/* Roteiro de cada rodízio (horários, aulas, entregas, frequência, avaliação, avisos), a partir dos documentos da
+   disciplina. Não muda os minutos de estudo: é a agenda e as regras do bloco no cartão "Rodízio" da aba Semana.
+   Desde a 2.9.1 os roteiros vêm do arquivo roteiros/roteiros.json do repositório, lido ao abrir o app (e ao voltar a
+   ele), sem versão nova; a última cópia válida fica no aparelho para usar sem rede, e ROTEIROS (abaixo) é a reserva
+   embutida. O bloco é reconhecido pelo nome (casa, sem acentos), então vale para qualquer grupo. Campos, todos
+   opcionais menos id e casa:
+     semana: { 1..5, 0, 6: { fixos: [[hora, o quê, onde?]], aula? } }   (dia da semana; 1 = segunda)
+     semHorario, depois, fds: textos   ·   avisos, confirmar: [textos]   ·   frequencia: texto
+     avaliacao: { itens: [[nome, peso]], texto }   ·   aulas: { titulo?, itens: [nome ou [id, nome]] }
+     entregas: um ou vários { id?, titulo, dia (dias corridos desde o início do bloco), ajuda?, itens: [[id, nome]] }
+     secoes: [{ titulo, itens: [textos] }]   (qualquer outra informação, sem mudar o app)
+   O que foi marcado fica em cfg["entrega|<data do início>|<id>"] (entregas e aulas), uma chave por item, para dois
+   aparelhos não se sobrescreverem; ids estáveis mantêm as marcas quando o arquivo é corrigido.
+   O repositório é público: sem e-mails nem nomes de professores aqui nem no arquivo. */
 const ROTEIROS = [{
+        id: "neurocirurgia",
         casa: "neurocirurgia",
         semana: {
             1: { fixos: [["07h50", "Reunião científica", "Anf. 6º andar"], ["", "Evolução na enfermaria, depois da reunião"]], aula: "TCE grave" },
@@ -2065,14 +2076,196 @@ const ROTEIROS = [{
             itens: [["tce-grave", "TCE grave"], ["hsa", "HSA espontânea"], ["pic", "Pressão intracraniana"], ["tce-leve", "TCE leve"],
                 ["glioma", "Gliomas de baixo grau"], ["envio", "Respostas enviadas por e-mail"]] },
     }];
-const roteiroDe = (bloco) => { const n = String((bloco && bloco.nome) || "").toLowerCase(); return ROTEIROS.find((r) => n.includes(r.casa)) || null; };
+const semAcento = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const idDe = (s) => semAcento(s).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
+// confere o arquivo de roteiros e devolve a lista (normalizada) ou lança um erro com o motivo; campos desconhecidos são
+// ignorados (um arquivo de versão futura continua valendo no que o app conhece)
+function validarRoteiros(d) {
+    const erro = (m) => { throw new Error(m); };
+    const txt = (x, onde, max = 600) => { if (typeof x !== "string" || !x.trim() || x.length > max)
+        erro(`${onde}: texto vazio ou longo demais`); return x.trim(); };
+    const txtOpc = (x, onde, max) => (x === undefined || x === null || x === "" ? undefined : txt(x, onde, max));
+    const lista = (x, onde, max = 60) => { if (!Array.isArray(x) || x.length > max)
+        erro(`${onde}: lista esperada (até ${max})`); return x; };
+    if (!d || typeof d !== "object" || d.formato !== "roteiros-estudos")
+        erro("formato desconhecido");
+    if (d.versao !== 1)
+        erro("versão do formato não suportada");
+    const ids = new Set();
+    const roteiros = lista(d.roteiros, "roteiros").map((r, k) => {
+        const onde = `roteiro ${k + 1}`;
+        if (!r || typeof r !== "object")
+            erro(`${onde}: inválido`);
+        const id = txt(r.id, `${onde}: id`, 60);
+        if (!/^[a-z0-9-]+$/.test(id) || ids.has(id))
+            erro(`${onde}: id inválido ou repetido (${id})`);
+        ids.add(id);
+        const o = { id, casa: semAcento(txt(r.casa, `${id}: casa`, 80)) };
+        ["titulo", "semHorario", "depois", "fds", "frequencia"].forEach((c) => { const v = txtOpc(r[c], `${id}: ${c}`, 1200); if (v)
+            o[c] = v; });
+        ["avisos", "confirmar"].forEach((c) => { if (r[c] !== undefined)
+            o[c] = lista(r[c], `${id}: ${c}`).map((x, i) => txt(x, `${id}: ${c} ${i + 1}`)); });
+        if (r.semana !== undefined) {
+            if (!r.semana || typeof r.semana !== "object" || Array.isArray(r.semana))
+                erro(`${id}: semana inválida`);
+            o.semana = {};
+            Object.entries(r.semana).forEach(([dia, v]) => {
+                if (!/^[0-6]$/.test(dia) || !v || typeof v !== "object")
+                    erro(`${id}: semana, dia ${dia} inválido`);
+                o.semana[dia] = { fixos: lista(v.fixos || [], `${id}: semana ${dia}`, 20).map((f, i) => {
+                        const l = lista(f, `${id}: semana ${dia}, linha ${i + 1}`, 3);
+                        return [txtOpc(l[0], "hora", 20) || "", txt(l[1], `${id}: semana ${dia}, linha ${i + 1}`), txtOpc(l[2], "onde", 200)];
+                    }) };
+                const aula = txtOpc(v.aula, `${id}: semana ${dia}, aula`);
+                if (aula)
+                    o.semana[dia].aula = aula;
+            });
+        }
+        if (r.avaliacao !== undefined) {
+            const v = r.avaliacao || {};
+            o.avaliacao = { itens: lista(v.itens || [], `${id}: avaliação`, 20).map((x, i) => { const l = lista(x, `${id}: avaliação ${i + 1}`, 2); return [txt(l[0], "nome", 200), txtOpc(l[1], "peso", 40) || ""]; }),
+                texto: txtOpc(v.texto, `${id}: avaliação, texto`, 1200) };
+        }
+        const itemIds = new Set();
+        const item = (x, i, onde) => {
+            const [iid, nome] = Array.isArray(x) ? [txt(x[0], `${onde} ${i + 1}: id`, 60), txt(x[1], `${onde} ${i + 1}`)] : [idDe(x), txt(x, `${onde} ${i + 1}`)];
+            if (!/^[a-z0-9-]+$/.test(iid) || itemIds.has(iid))
+                erro(`${onde}: id de item inválido ou repetido (${iid})`);
+            itemIds.add(iid);
+            return [iid, nome];
+        };
+        if (r.aulas !== undefined)
+            o.aulas = { titulo: txtOpc((r.aulas || {}).titulo, `${id}: aulas, título`, 200), itens: lista((r.aulas || {}).itens, `${id}: aulas`).map((x, i) => item(x, i, `${id}: aula`)) };
+        if (r.entregas !== undefined) {
+            const ls = Array.isArray(r.entregas) ? lista(r.entregas, `${id}: entregas`, 10) : [r.entregas];
+            o.entregas = ls.map((e, k2) => {
+                if (!e || typeof e !== "object")
+                    erro(`${id}: entrega ${k2 + 1} inválida`);
+                const dia = Number(e.dia);
+                if (!Number.isInteger(dia) || dia < 0 || dia > 120)
+                    erro(`${id}: entrega ${k2 + 1}, dia inválido`);
+                return { titulo: txt(e.titulo, `${id}: entrega ${k2 + 1}, título`, 200), dia, ajuda: txtOpc(e.ajuda, `${id}: entrega ${k2 + 1}, ajuda`, 1200),
+                    itens: lista(e.itens, `${id}: entrega ${k2 + 1}, itens`).map((x, i) => item(x, i, `${id}: entrega ${k2 + 1}, item`)) };
+            });
+        }
+        if (r.estudo !== undefined) {
+            // tempo livre para estudar: { semana: { dia: minutos ou { min, extra, motivo } }, dias: { dia do bloco: idem },
+            // plantoesSemana, nota }
+            const e = r.estudo;
+            if (!e || typeof e !== "object" || Array.isArray(e))
+                erro(`${id}: estudo inválido`);
+            const reg = (v, onde) => {
+                const x = typeof v === "number" ? { min: v } : v;
+                if (!x || typeof x !== "object")
+                    erro(`${onde}: inválido`);
+                const out = {};
+                if (x.min !== undefined) {
+                    if (!Number.isFinite(x.min) || x.min < 0 || x.min > 900)
+                        erro(`${onde}: min entre 0 e 900`);
+                    out.min = Math.round(x.min);
+                }
+                if (x.extra !== undefined) {
+                    if (!Number.isFinite(x.extra) || x.extra < -600 || x.extra > 600)
+                        erro(`${onde}: extra entre -600 e 600`);
+                    out.extra = Math.round(x.extra);
+                }
+                if (out.min === undefined && out.extra === undefined)
+                    erro(`${onde}: falta min ou extra`);
+                const m = txtOpc(x.motivo, `${onde}: motivo`, 120);
+                if (m)
+                    out.motivo = m;
+                return out;
+            };
+            o.estudo = {};
+            if (e.semana !== undefined) {
+                o.estudo.semana = {};
+                Object.entries(e.semana || {}).forEach(([k, v]) => { if (!/^[0-6]$/.test(k))
+                    erro(`${id}: estudo, dia da semana ${k}`); o.estudo.semana[k] = reg(v, `${id}: estudo, dia ${k}`); });
+            }
+            if (e.dias !== undefined) {
+                o.estudo.dias = {};
+                Object.entries(e.dias || {}).forEach(([k, v]) => { if (!/^\d{1,3}$/.test(k) || Number(k) > 365)
+                    erro(`${id}: estudo, dia do bloco ${k}`); o.estudo.dias[k] = reg(v, `${id}: estudo, dia do bloco ${k}`); });
+            }
+            if (e.plantoesSemana !== undefined) {
+                if (!Number.isFinite(e.plantoesSemana) || e.plantoesSemana < 0 || e.plantoesSemana > 7)
+                    erro(`${id}: estudo, plantoesSemana entre 0 e 7`);
+                o.estudo.plantoesSemana = e.plantoesSemana;
+            }
+            const n = txtOpc(e.nota, `${id}: estudo, nota`, 600);
+            if (n)
+                o.estudo.nota = n;
+        }
+        if (r.secoes !== undefined)
+            o.secoes = lista(r.secoes, `${id}: seções`, 20).map((s, i) => ({ titulo: txt((s || {}).titulo, `${id}: seção ${i + 1}`, 200),
+                itens: lista((s || {}).itens, `${id}: seção ${i + 1}, itens`).map((x, k3) => txt(x, `${id}: seção ${i + 1}, item ${k3 + 1}`, 1200)) }));
+        return o;
+    });
+    return { roteiros, atualizadoEm: typeof d.atualizadoEm === "string" ? d.atualizadoEm.slice(0, 25) : "" };
+}
+// reserva embutida, normalizada pelo mesmo caminho do arquivo
+const ROTEIROS_EMBUTIDOS = validarRoteiros({ formato: "roteiros-estudos", versao: 1, roteiros: ROTEIROS }).roteiros;
+// lista efetiva: os do arquivo, mais os embutidos que o arquivo não trouxer (pelo id)
+const juntarRoteiros = (doArquivo) => [...doArquivo, ...ROTEIROS_EMBUTIDOS.filter((r) => !doArquivo.some((x) => x.id === r.id))];
+const CHAVE_ROTEIROS = "estudos:roteiros";
+// o que já está no aparelho: a última cópia válida do arquivo, ou só a reserva embutida
+function roteirosGuardados() {
+    try {
+        const g = JSON.parse(localStorage.getItem(CHAVE_ROTEIROS) || "null");
+        if (g && g.dados) {
+            const v = validarRoteiros(g.dados);
+            return { lista: juntarRoteiros(v.roteiros), fonte: "guardado", atualizadoEm: v.atualizadoEm, recebidoEm: g.recebidoEm || 0 };
+        }
+    }
+    catch { /* cópia estragada: fica a reserva */ }
+    return { lista: ROTEIROS_EMBUTIDOS, fonte: "embutido", atualizadoEm: "", recebidoEm: 0 };
+}
+// busca o arquivo na rede; válido, guarda e devolve; inválido, devolve só o erro (o app segue com o que tinha); sem rede, null
+async function buscarRoteiros() {
+    let r;
+    try {
+        r = await fetch("./roteiros/roteiros.json?t=" + Date.now(), { cache: "no-store" });
+    }
+    catch {
+        return null;
+    }
+    if (!r.ok)
+        return r.status === 404 ? null : { erro: `arquivo indisponível (HTTP ${r.status})` };
+    try {
+        const texto = await r.text();
+        if (texto.length > 300000)
+            throw new Error("arquivo grande demais");
+        const dados = JSON.parse(texto), v = validarRoteiros(dados), recebidoEm = Date.now();
+        try {
+            localStorage.setItem(CHAVE_ROTEIROS, JSON.stringify({ dados, recebidoEm }));
+        }
+        catch { /* sem espaço: vale só nesta abertura */ }
+        return { lista: juntarRoteiros(v.roteiros), fonte: "rede", atualizadoEm: v.atualizadoEm, recebidoEm };
+    }
+    catch (e) {
+        return { erro: e.message || "arquivo inválido" };
+    }
+}
+// roteiros em vigor (os do arquivo ou a reserva) e a assinatura do tempo de estudo deles: o App define ao receber o
+// arquivo; os cálculos de minutos (blocosInternato → infoDia) usam a lista, e a assinatura entra nas chaves de memória
+let ROTEIROS_VIGENTES = null, ASSIN_ESTUDO = "";
+function definirRoteirosVigentes(lista) {
+    ROTEIROS_VIGENTES = lista || null;
+    ASSIN_ESTUDO = (lista || []).filter((r) => r.estudo).map((r) => r.id + "=" + estavel([r.casa, r.estudo])).join("|");
+    return ASSIN_ESTUDO;
+}
+const roteiroDe = (bloco, lista = ROTEIROS_EMBUTIDOS) => { const n = semAcento(bloco && bloco.nome); return lista.find((r) => r.casa && n.includes(r.casa)) || null; };
 const chaveEntrega = (bloco, id) => `entrega|${bloco.ini}|${id}`;
-// bloco com roteiro em andamento ou, na véspera (até 14 dias antes), o próximo a começar
-function rodizioAtual(cfg, hoje) {
-    const l = blocosInternato(cfg);
+// bloco com roteiro em andamento e, se faltar até 14 dias, o próximo com roteiro (também durante um bloco em andamento)
+function rodiziosAtuais(cfg, hoje, lista = ROTEIROS_EMBUTIDOS) {
+    const l = blocosInternato(cfg), out = [];
     const agora = l.find((b) => b.ini <= hoje && hoje <= b.fim);
-    const b = agora && roteiroDe(agora) ? agora : l.find((x) => x.ini > hoje && diffDays(hoje, x.ini) <= 14 && roteiroDe(x));
-    return b ? { bloco: b, roteiro: roteiroDe(b), faltam: Math.max(0, diffDays(hoje, b.ini)) } : null;
+    if (agora && roteiroDe(agora, lista))
+        out.push({ bloco: agora, roteiro: roteiroDe(agora, lista), faltam: 0 });
+    const prox = l.find((x) => x.ini > hoje && diffDays(hoje, x.ini) <= 14 && roteiroDe(x, lista));
+    if (prox)
+        out.push({ bloco: prox, roteiro: roteiroDe(prox, lista), faltam: diffDays(hoje, prox.ini) });
+    return out;
 }
 const mesConfirmado = (escala, data) => !!(escala && escala[data.slice(0, 7)]);
 // minutos disponíveis num dia e o motivo
@@ -2107,14 +2300,30 @@ function infoDia(data, cfg, escala = {}, blocosInt = blocosInternato(cfg)) {
         tipo = fds ? "fds" : "util";
         min = fds ? p.folga : p.util;
     }
+    // roteiro do rodízio (sem marca na escala, que sempre vale mais): minutos do dia (min) e/ou acréscimo certo (extra,
+    // ex.: tarde livre), por dia do bloco ou por dia da semana
+    const e = bl.estudo;
+    let extra = 0, roteiro = null;
+    if (e && !marca && (tipo === "util" || tipo === "fds")) {
+        const r = (e.dias && e.dias[diffDays(bl.ini, data)]) || (e.semana && e.semana[dow]);
+        if (r) {
+            if (r.min !== undefined)
+                min = r.min;
+            extra = r.extra || 0;
+            roteiro = r.motivo || "pelo roteiro do rodízio";
+        }
+    }
+    const plantoesSem = e && e.plantoesSemana !== undefined ? e.plantoesSemana : p.plantoesSemana;
     let provisorio = false;
-    if (!marca && tipo !== "pos" && !mesConfirmado(escala, data) && p.plantoesSemana > 0) {
+    if (!marca && tipo !== "pos" && !mesConfirmado(escala, data) && plantoesSem > 0) {
         // escala ainda não saiu: desconta, espalhado pela semana, o que os plantões esperados tiram (o dia e o pós)
-        const perda = (p.plantoesSemana * Math.max(0, 2 * p.util - p.plantao - p.pos)) / 7;
+        const perda = (plantoesSem * Math.max(0, 2 * p.util - p.plantao - p.pos)) / 7;
         min = Math.max(0, (min - perda) * MARGEM_SEM_ESCALA);
         provisorio = true;
     }
-    return { data, min: Math.round(min), tipo, marca, bloco: bl, provisorio };
+    // o acréscimo do roteiro é tempo certo: entra depois da margem da escala
+    min = Math.max(0, min + extra);
+    return { data, min: Math.round(min), tipo, marca, bloco: bl, provisorio, ...(roteiro ? { roteiro } : {}) };
 }
 // minutos por dia de flashcards fora das revisões do plano (cartões do app ligados). Nos dias do internato, que têm
 // minutos reais, saem do tempo do dia, na meta da semana e no plano do dia, para as duas medirem a mesma coisa. Fora
@@ -4034,12 +4243,37 @@ function App() {
             nBns: l.filter((p) => p.tipo === "bonus").length };
     }, [regAtual]);
     const manterSet = useMemo(() => new Set((regAtual && regAtual.manter) || []), [regAtual]);
-    const plano = useMemo(() => construir(blocos, bonus, cfg, hoje, adiados, fora, bonusAdiado, jaFeito, manterSet, escala), [blocos, bonus, cfg, hoje, adiados, fora, bonusAdiado, jaFeito, manterSet, escala, cursoAtivo]);
+    // roteiros dos rodízios: a cópia guardada (ou a reserva embutida) já na abertura; o arquivo do repositório é buscado ao
+    // abrir, ao voltar ao app (no máximo a cada 10 min) e quando a rede volta
+    const [roteiros, setRoteiros] = useState(roteirosGuardados);
+    // os cálculos de minutos passam a usar estes roteiros (o tempo livre do campo estudo); a assinatura entra nas
+    // dependências do plano, do plano do dia e do motor de cartões, que se refazem quando chega um roteiro com tempo novo
+    const assinRoteiros = useMemo(() => definirRoteirosVigentes(roteiros.lista), [roteiros]);
+    useEffect(() => {
+        let vivo = true, ultima = 0;
+        const buscar = async () => {
+            if (Date.now() - ultima < 10 * 60e3)
+                return;
+            ultima = Date.now();
+            const r = await buscarRoteiros();
+            if (!vivo || !r)
+                return;
+            setRoteiros((atual) => (r.erro ? { ...atual, erro: r.erro } : r));
+        };
+        buscar();
+        const aoVoltar = () => { if (document.visibilityState === "visible")
+            buscar(); };
+        const aoReconectar = () => { ultima = 0; buscar(); };
+        document.addEventListener("visibilitychange", aoVoltar);
+        window.addEventListener("online", aoReconectar);
+        return () => { vivo = false; document.removeEventListener("visibilitychange", aoVoltar); window.removeEventListener("online", aoReconectar); };
+    }, []);
+    const plano = useMemo(() => construir(blocos, bonus, cfg, hoje, adiados, fora, bonusAdiado, jaFeito, manterSet, escala), [blocos, bonus, cfg, hoje, adiados, fora, bonusAdiado, jaFeito, manterSet, escala, cursoAtivo, assinRoteiros]);
     const sem0 = plano.semanas[0];
     // Flashcards no app: abrem do armazenamento do aparelho; o agendamento acompanha retenção, prova, internato e escala
     const vCartoes = useCartoes();
     useEffect(() => { Cartoes.iniciar(); }, []);
-    useEffect(() => { Cartoes.definirContexto(cfg, escala); }, [cfg, escala]);
+    useEffect(() => { Cartoes.definirContexto(cfg, escala); }, [cfg, escala, assinRoteiros]);
     const cartoesAtivos = cfgCartoes(cfg).ativo && Cartoes.pronto;
     // baralhos do app (para a associação aula → baralho); só muda quando a lista de baralhos muda
     const assinaturaBaralhos = useMemo(() => (cartoesAtivos
@@ -4081,7 +4315,7 @@ function App() {
         });
         return Cartoes.previsaoMinutos(hoje, 7, (c) => !cobertos.has(c.nota.baralho));
     }, [cartoesAtivos, vCartoes, regAtual, sem0, mapaEfetivo, hoje]);
-    const dias = useMemo(() => planoDosDias(sem0, cfg, escala, hoje, regAtual), [sem0, cfg, escala, hoje, regAtual]);
+    const dias = useMemo(() => planoDosDias(sem0, cfg, escala, hoje, regAtual), [sem0, cfg, escala, hoje, regAtual, assinRoteiros]);
     // tempo diário de flashcards fora das revisões do plano, descontado da meta da semana: a média prevista para os
     // próximos 7 dias (múltiplo de 5 min), revista uma vez por semana, para a meta não mudar a cada resposta
     useEffect(() => {
@@ -4702,13 +4936,13 @@ function App() {
             ? React.createElement(Cabecalho, { plano: plano, cfg: cfg, blocos: blocos, hoje: hoje, registro: registro, segAtual: segAtual, sync: sync, curso: curso })
             : React.createElement(CabecalhoCompacto, { titulo: (abas.find(([k]) => k === aba) || [])[1], cfg: cfg, registro: registro, segAtual: segAtual, sync: sync, curso: curso }),
         React.createElement("div", { style: { padding: "0 14px calc(150px + env(safe-area-inset-bottom))" } },
-            aba === "semana" && React.createElement(Semana, { plano: plano, cfg: cfg, registro: registro, segAtual: segAtual, concluir: concluir, desfazer: desfazer, partes: { concluir: concluirParte, desfazer: desfazerPartes }, anki: ankiEfetivo, trocarBonus: trocarBonus, manterBonus: marcarPerguntado, bonusAdiado: bonusAdiado, abrirManter: regAtual ? () => setManterAberto(true) : null, dias: dias, hoje: hoje, questoes: questoes, registrarQuestoes: registrarQuestoes, irParaEscala: () => setAba("plano"), setCfg: setCfg, flash: cartoesAtivos ? { estudar: () => estudar(null, "Todos os baralhos") } : null, leitorAnki: !cartoesAtivos && locAnki.ativo ? { fonte: fonteAnki(locAnki), msg: ankiMsg, ler: lerAnki, dono: (outroLeitor(cfg) || {}).nome } : null }),
+            aba === "semana" && React.createElement(Semana, { plano: plano, cfg: cfg, registro: registro, segAtual: segAtual, concluir: concluir, desfazer: desfazer, partes: { concluir: concluirParte, desfazer: desfazerPartes }, anki: ankiEfetivo, trocarBonus: trocarBonus, manterBonus: marcarPerguntado, bonusAdiado: bonusAdiado, abrirManter: regAtual ? () => setManterAberto(true) : null, dias: dias, hoje: hoje, questoes: questoes, registrarQuestoes: registrarQuestoes, irParaEscala: () => setAba("plano"), setCfg: setCfg, roteiros: roteiros.lista, flash: cartoesAtivos ? { estudar: () => estudar(null, "Todos os baralhos") } : null, leitorAnki: !cartoesAtivos && locAnki.ativo ? { fonte: fonteAnki(locAnki), msg: ankiMsg, ler: lerAnki, dono: (outroLeitor(cfg) || {}).nome } : null }),
             aba === "plano" && React.createElement(PlanoSemanal, { plano: plano, segAtual: segAtual, cfg: cfg, escala: escala, hoje: hoje, marcarDia: marcarDia, confirmarMes: confirmarMes, irParaDados: () => setAba("dados") }),
             aba === "cartoes" && React.createElement(PainelCartoes, { cfg: cfg, setCfg: setCfg, estudar: estudar, editar: (n) => setEditando(n), blocos: blocos }),
             React.createElement(AvaliacoesAuto, { cfg: cfg }),
             aba === "bonus" && React.createElement(Bonus, { bonus: bonus, cfg: cfg, setCfg: setCfg, toggle: (id) => setBonus((bs) => bs.map((x) => x.id === id ? { ...x, feito: !x.feito } : x)) }),
             aba === "mapa" && React.createElement(Mapa, { blocos: blocos, recuar: recuar, avancar: avancar, cfg: cfg, adiados: adiados, questoes: questoes, registrarQuestoes: registrarQuestoes }),
-            aba === "dados" && React.createElement(Dados, { estado: atual.current, aplicarEstado: aplicarEstado, setCfg: setCfg, setBlocos: setBlocos, setAdiados: setAdiados, plano: plano, hoje: hoje, sync: sync, lerAnki: lerAnki, ankiMsg: ankiMsg, locAnki: cartoesAtivos ? { ...locAnki, baralhos: baralhosApp } : locAnki, setLocAnki: setLocAnki, trocarCurso: trocarCurso })),
+            aba === "dados" && React.createElement(Dados, { estado: atual.current, aplicarEstado: aplicarEstado, setCfg: setCfg, setBlocos: setBlocos, setAdiados: setAdiados, plano: plano, hoje: hoje, sync: sync, lerAnki: lerAnki, ankiMsg: ankiMsg, locAnki: cartoesAtivos ? { ...locAnki, baralhos: baralhosApp } : locAnki, setLocAnki: setLocAnki, trocarCurso: trocarCurso, roteiros: roteiros })),
         estudo && React.createElement(TelaEstudo, { filtro: estudo.filtro, titulo: estudo.titulo, fechar: () => setEstudo(null), editar: (n) => setEditando(n) }),
         editando !== undefined && React.createElement(EditorNota, { key: editando ? editando.id : "nova", nota: editando, fechar: () => setEditando(undefined), sugestoes: sugestoesCartao }),
         !estudo && editando === undefined && aba !== "dados" && aba !== "mapa" && React.createElement("button", { "aria-label": "Novo flashcard", onClick: () => setEditando(null), style: { position: "fixed", right: 16, bottom: "calc(76px + env(safe-area-inset-bottom))", zIndex: 25, width: 52, height: 52, borderRadius: 26, border: "none", cursor: "pointer",
@@ -4976,6 +5210,7 @@ function CartaoHoje({ dia, concluir, partes = null, cfg, anki, irParaEscala, fla
         React.createElement("div", { style: { fontSize: 12, color: C.ink2, marginTop: 4, lineHeight: 1.45 } },
             TIPO_DIA[dia.tipo] || "Dia comum",
             dia.bloco ? ` · ${dia.bloco.nome}` : "",
+            dia.roteiro ? ` · tempo pelo roteiro: ${dia.roteiro}` : "",
             dia.provisorio && React.createElement("span", { style: { color: C.amber } }, " \u00B7 estimativa at\u00E9 a escala do m\u00EAs"),
             React.createElement("br", null),
             fmtMin(dia.cap),
@@ -4990,20 +5225,25 @@ function CartaoHoje({ dia, concluir, partes = null, cfg, anki, irParaEscala, fla
             dia.cap > 0 && !dia.itens.length && React.createElement("div", { style: { ...nota(0), marginBottom: 8 } }, "Nada mais para hoje. O que falta da meta est\u00E1 nos pr\u00F3ximos dias."),
             dia.itens.map((it) => React.createElement(Item, { key: it.id, item: it, concluir: concluir, partes: partes, cfg: cfg, anki: anki })))));
 }
-// rodízio do internato: horários de hoje (ou do primeiro dia, antes de começar), a semana inteira e a entrega
-function CartaoRodizio({ cfg, setCfg, hoje }) {
+// rodízio do internato: o bloco em andamento e, a até 14 dias, o próximo (os roteiros vêm do arquivo do repositório)
+function CartaoRodizio({ cfg, setCfg, hoje, roteiros = ROTEIROS_EMBUTIDOS }) {
+    const l = useMemo(() => rodiziosAtuais(cfg, hoje, roteiros), [cfg, hoje, roteiros]);
+    return l.map((r, k) => React.createElement(BlocoRodizio, { key: r.bloco.ini + r.roteiro.id, ...r, compacto: k > 0, cfg: cfg, setCfg: setCfg, hoje: hoje }));
+}
+function BlocoRodizio({ bloco, roteiro, faltam, compacto, cfg, setCfg, hoje }) {
     const [aberto, setAberto] = useState(false);
-    const r = useMemo(() => rodizioAtual(cfg, hoje), [cfg, hoje]);
-    if (!r)
-        return null;
-    const { bloco, roteiro, faltam } = r, dia = faltam ? bloco.ini : hoje, dow = parse(dia).getDay();
-    const e = roteiro.entregas, prazo = addDays(bloco.ini, e.dia), restam = diffDays(hoje, prazo);
+    const dia = faltam ? bloco.ini : hoje, dow = parse(dia).getDay(), fdsDia = dow === 0 || dow === 6;
     const feito = (id) => !!cfg[chaveEntrega(bloco, id)];
-    const n = e.itens.filter(([id]) => feito(id)).length, tudo = n === e.itens.length;
     const marcar = (id, v) => setCfg((c) => { const x = { ...c }, k = chaveEntrega(bloco, id); if (v)
         x[k] = hoje;
     else
         delete x[k]; return x; });
+    const entregas = (roteiro.entregas || []).map((e) => {
+        const prazo = addDays(bloco.ini, e.dia), restam = diffDays(hoje, prazo), n = e.itens.filter(([id]) => feito(id)).length;
+        return { ...e, prazo, restam, n, tudo: n === e.itens.length };
+    });
+    const aulas = roteiro.aulas, nAulas = aulas ? aulas.itens.filter(([id]) => feito(id)).length : 0;
+    const tit = { fontSize: 12, fontWeight: 600, color: C.ink2, marginTop: 11, marginBottom: 2 };
     const linhas = (d) => (React.createElement("div", null,
         d.fixos.map(([h, o, onde], i) => (React.createElement("div", { key: i, style: { display: "flex", gap: 10, fontSize: 13.5, lineHeight: 1.45, padding: "2px 0" } },
             React.createElement("span", { style: { width: 44, flexShrink: 0, color: C.acento, fontVariantNumeric: "tabular-nums" } }, h),
@@ -5015,49 +5255,120 @@ function CartaoRodizio({ cfg, setCfg, hoje }) {
         d.aula && React.createElement("div", { style: nota(3) },
             "Aula sugerida: ",
             d.aula)));
-    const doDia = roteiro.semana[dow];
-    return (React.createElement("section", { "aria-label": "Rod\u00EDzio do internato", style: { background: C.surface, borderRadius: 12, padding: "12px", marginTop: 14, border: `1px solid ${C.line}` } },
-        React.createElement("div", { style: { fontFamily: SERIF, fontSize: 16 } },
-            "Rod\u00EDzio \u00B7 ",
+    // o dia: horários da semana; fim de semana sem horários, o texto do fim de semana; senão, o aviso de sem horários
+    const doDia = roteiro.semana && roteiro.semana[dow];
+    const semHorario = roteiro.semHorario || "Horários não informados pela disciplina.";
+    const textoDia = doDia ? null : fdsDia && roteiro.fds ? roteiro.fds : semHorario;
+    const diasSemana = roteiro.semana ? [1, 2, 3, 4, 5, 6, 0].filter((k) => roteiro.semana[k]) : [];
+    const temDetalhes = entregas.length || aulas || diasSemana.length || roteiro.fds || roteiro.frequencia || roteiro.avaliacao || roteiro.estudo
+        || (roteiro.secoes || []).length || (roteiro.avisos || []).length || (roteiro.confirmar || []).length;
+    return (React.createElement("section", { "aria-label": `Rodízio do internato: ${bloco.nome}`, style: { background: C.surface, borderRadius: 12, padding: "12px", marginTop: 14, border: `1px solid ${C.line}` } },
+        React.createElement("div", { style: { fontFamily: SERIF, fontSize: compacto ? 15 : 16 } },
+            compacto ? "Próximo rodízio" : "Rodízio",
+            " \u00B7 ",
             bloco.nome),
         React.createElement("div", { style: nota(4) },
             fmtCurto(bloco.ini),
             " a ",
             fmtCurto(bloco.fim),
             faltam ? ` · começa ${faltam === 1 ? "amanhã" : `em ${faltam} dias`}` : ` · dia ${diffDays(bloco.ini, hoje) + 1} de ${diffDays(bloco.ini, bloco.fim) + 1}`),
-        React.createElement("div", { style: { marginTop: 9 } },
+        !compacto && React.createElement("div", { style: { marginTop: 9 } },
             faltam > 0 && React.createElement("div", { style: { ...nota(0), marginBottom: 3 } },
                 "Primeiro dia (",
                 nomeDia(dia),
                 "):"),
             doDia ? React.createElement(React.Fragment, null,
                 linhas(doDia),
-                React.createElement("div", { style: nota(3) }, roteiro.depois)) : React.createElement("div", { style: nota(0) }, roteiro.fds)),
-        React.createElement("div", { style: { borderTop: `1px solid ${C.line}`, marginTop: 10, paddingTop: 9 } },
-            React.createElement("div", { style: { fontSize: 13 } },
+                roteiro.depois && React.createElement("div", { style: nota(3) }, roteiro.depois),
+                roteiro.semHorario && React.createElement("div", { style: nota(3) }, roteiro.semHorario)) : React.createElement("div", { style: nota(0) }, textoDia)),
+        !compacto && (entregas.length > 0 || aulas) && React.createElement("div", { style: { borderTop: `1px solid ${C.line}`, marginTop: 10, paddingTop: 9 } },
+            entregas.map((e) => React.createElement("div", { key: e.titulo, style: { fontSize: 13 } },
                 e.titulo,
                 " \u00B7 ",
-                n,
+                e.n,
                 " de ",
                 e.itens.length,
-                React.createElement("span", { style: { color: tudo ? C.ok : restam < 0 ? C.red : restam <= 2 ? C.amber : C.ink2, fontSize: 12 } },
+                React.createElement("span", { style: { color: e.tudo ? C.ok : e.restam < 0 ? C.red : e.restam <= 2 ? C.amber : C.ink2, fontSize: 12 } },
                     " · ",
-                    tudo ? "concluído" : restam < 0 ? `prazo era ${fmtCurto(prazo)}` : `até ${nomeDia(prazo)}, ${fmtCurto(prazo)}${restam === 0 ? " (hoje)" : ""}`))),
-        React.createElement("button", { onClick: () => setAberto(!aberto), "aria-expanded": aberto, style: { border: "none", background: "none", padding: "9px 0 0", cursor: "pointer",
+                    e.tudo ? "concluído" : e.restam < 0 ? `prazo era ${fmtCurto(e.prazo)}` : `até ${nomeDia(e.prazo)}, ${fmtCurto(e.prazo)}${e.restam === 0 ? " (hoje)" : ""}`))),
+            aulas && React.createElement("div", { style: { fontSize: 13, marginTop: entregas.length ? 3 : 0 } },
+                aulas.titulo || "Aulas do módulo",
+                " \u00B7 ",
+                nAulas,
+                " de ",
+                aulas.itens.length,
+                " assistidas")),
+        temDetalhes && React.createElement("button", { onClick: () => setAberto(!aberto), "aria-expanded": aberto, style: { border: "none", background: "none", padding: "9px 0 0", cursor: "pointer",
                 color: C.acento, fontSize: 12.5, fontFamily: SANS } },
             aberto ? "▾" : "▸",
-            " Entrega e semana inteira"),
-        aberto && React.createElement("div", { style: { marginTop: 8 } },
-            e.itens.map(([id, nome]) => React.createElement("div", { key: id, style: { padding: "4px 0" } },
-                React.createElement(Opcao, { marcada: feito(id), aoMudar: (v) => marcar(id, v) }, nome))),
-            React.createElement("div", { style: nota(4) }, e.ajuda),
-            [1, 2, 3, 4, 5].map((k) => React.createElement("div", { key: k, style: { marginTop: 11 } },
-                React.createElement("div", { style: { fontSize: 12, fontWeight: 600, color: C.ink2, marginBottom: 2 } }, DIA_SEM[k]),
+            " ",
+            compacto ? "Ver o roteiro" : "Detalhes do rodízio"),
+        aberto && React.createElement("div", { style: { marginTop: 4 } },
+            entregas.map((e) => React.createElement("div", { key: e.titulo },
+                React.createElement("div", { style: tit },
+                    e.titulo,
+                    " \u00B7 at\u00E9 ",
+                    nomeDia(e.prazo),
+                    ", ",
+                    fmtCurto(e.prazo)),
+                e.itens.map(([id, nome]) => React.createElement("div", { key: id, style: { padding: "4px 0" } },
+                    React.createElement(Opcao, { marcada: feito(id), aoMudar: (v) => marcar(id, v) }, nome))),
+                e.ajuda && React.createElement("div", { style: nota(4) }, e.ajuda))),
+            aulas && React.createElement("div", null,
+                React.createElement("div", { style: tit },
+                    aulas.titulo || "Aulas do módulo",
+                    " (",
+                    aulas.itens.length,
+                    ")"),
+                aulas.itens.map(([id, nome]) => React.createElement("div", { key: id, style: { padding: "3px 0" } },
+                    React.createElement(Opcao, { marcada: feito(id), aoMudar: (v) => marcar(id, v) }, nome)))),
+            diasSemana.map((k) => React.createElement("div", { key: k },
+                React.createElement("div", { style: tit }, DIA_SEM[k]),
                 linhas(roteiro.semana[k]))),
-            React.createElement("div", { style: { marginTop: 11 } },
-                React.createElement("div", { style: { fontSize: 12, fontWeight: 600, color: C.ink2 } }, "s\u00E1b e dom"),
+            diasSemana.length > 0 && diasSemana.length < 5 && React.createElement("div", { style: nota(4) },
+                "Nos outros dias: ",
+                semHorario.charAt(0).toLowerCase() + semHorario.slice(1)),
+            roteiro.fds && React.createElement("div", null,
+                React.createElement("div", { style: tit }, "s\u00E1b e dom"),
                 React.createElement("div", { style: nota(2) }, roteiro.fds)),
-            roteiro.avisos.map((a) => React.createElement("div", { key: a, style: nota(9) }, a)))));
+            roteiro.estudo && React.createElement("div", null,
+                React.createElement("div", { style: tit }, "Tempo de estudo no plano"),
+                [1, 2, 3, 4, 5, 6, 0].filter((k) => roteiro.estudo.semana && roteiro.estudo.semana[k]).map((k) => {
+                    const r = roteiro.estudo.semana[k];
+                    return React.createElement("div", { key: k, style: nota(2) },
+                        DIA_SEM[k],
+                        ": ",
+                        r.min !== undefined ? `${fmtMin(r.min)} por dia` : "",
+                        r.min !== undefined && r.extra ? " e " : "",
+                        r.extra ? `${r.extra > 0 ? "+" : "−"}${fmtMin(Math.abs(r.extra))}` : "",
+                        r.motivo ? ` (${r.motivo})` : "");
+                }),
+                roteiro.estudo.dias && Object.keys(roteiro.estudo.dias).length > 0 && React.createElement("div", { style: nota(2) },
+                    "Mais ",
+                    Object.keys(roteiro.estudo.dias).length,
+                    " dia(s) do bloco com tempo pr\u00F3prio."),
+                roteiro.estudo.nota && React.createElement("div", { style: nota(3) }, roteiro.estudo.nota),
+                React.createElement("div", { style: nota(3) }, "Com plant\u00E3o, folga ou \"sem estudo\" marcados na escala, vale a escala.")),
+            roteiro.frequencia && React.createElement("div", null,
+                React.createElement("div", { style: tit }, "Frequ\u00EAncia"),
+                React.createElement("div", { style: nota(2) }, roteiro.frequencia)),
+            roteiro.avaliacao && React.createElement("div", null,
+                React.createElement("div", { style: tit }, "Avalia\u00E7\u00E3o"),
+                roteiro.avaliacao.itens.map(([nome, peso]) => React.createElement("div", { key: nome, style: { display: "flex", justifyContent: "space-between", fontSize: 13, padding: "1px 0" } },
+                    React.createElement("span", null, nome),
+                    React.createElement("span", { style: { color: C.ink2, fontVariantNumeric: "tabular-nums" } }, peso))),
+                roteiro.avaliacao.texto && React.createElement("div", { style: nota(3) }, roteiro.avaliacao.texto)),
+            (roteiro.secoes || []).map((s) => React.createElement("div", { key: s.titulo },
+                React.createElement("div", { style: tit }, s.titulo),
+                s.itens.map((x) => React.createElement("div", { key: x, style: { ...nota(2), color: C.ink } },
+                    s.itens.length > 1 ? "• " : "",
+                    x)))),
+            (roteiro.avisos || []).map((x) => React.createElement("div", { key: x, style: nota(9) }, x)),
+            (roteiro.confirmar || []).length > 0 && React.createElement("div", null,
+                React.createElement("div", { style: tit }, "A confirmar com a disciplina"),
+                roteiro.confirmar.map((x) => React.createElement("div", { key: x, style: nota(2) },
+                    "\u2022 ",
+                    x))))));
 }
 // registro de acertos de um bloco de questões
 const BANCAS = ["", "Unifesp", "USP-SP", "Outra", "Mista"];
@@ -5084,7 +5395,7 @@ function FormQuestoes({ inicial, salvar, cancelar }) {
             feitas !== "" && acertos !== "" && !valido && React.createElement("span", { style: { fontSize: 11.5, color: C.red } }, "Acertos n\u00E3o podem passar das feitas."))));
 }
 const pctAcerto = (r) => (r && r.feitas ? Math.round((100 * r.acertos) / r.feitas) : 0);
-function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, partes = null, anki, trocarBonus, manterBonus, bonusAdiado, abrirManter, leitorAnki, dias = [], hoje, questoes = {}, registrarQuestoes, irParaEscala, flash = null, setCfg }) {
+function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, partes = null, anki, trocarBonus, manterBonus, bonusAdiado, abrirManter, leitorAnki, dias = [], hoje, questoes = {}, registrarQuestoes, irParaEscala, flash = null, setCfg, roteiros }) {
     const [trocaAberta, setTrocaAberta] = useState(false);
     const s = registro[segAtual] || { planejados: [], feitos: [] };
     const feitos = new Set(s.feitos);
@@ -5115,7 +5426,7 @@ function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, partes = n
     const metaPts = s.planejados.reduce((a, p) => a + (p.peso || 0), 0);
     return (React.createElement("div", null,
         deHoje && React.createElement(CartaoHoje, { dia: deHoje, concluir: concluir, partes: partes, cfg: cfg, anki: anki, irParaEscala: irParaEscala, flash: flash }),
-        setCfg && React.createElement(CartaoRodizio, { cfg: cfg, setCfg: setCfg, hoje: hoje }),
+        setCfg && React.createElement(CartaoRodizio, { cfg: cfg, setCfg: setCfg, hoje: hoje, roteiros: roteiros }),
         React.createElement(TrocaBonus, { itens: todosItens.filter((i) => i.tipo === "bonus"), aberto: trocaAberta, setAberto: setTrocaAberta, trocar: trocarBonus, manter: manterBonus, perguntado: !!s.bonusPerguntado }),
         sem && sem.pontos > sem.cap && (React.createElement("div", { style: { marginTop: 14 } },
             React.createElement(Aviso, null, sem.itens.some((i) => i.fixado)
@@ -5965,7 +6276,7 @@ function PainelInternato({ cfg, setCfg }) {
                 cfg.minPorPonto,
                 "."))));
 }
-function Dados({ estado, aplicarEstado, setCfg, setBlocos, setAdiados, plano, hoje, sync, lerAnki, ankiMsg, locAnki, setLocAnki, trocarCurso }) {
+function Dados({ estado, aplicarEstado, setCfg, setBlocos, setAdiados, plano, hoje, sync, lerAnki, ankiMsg, locAnki, setLocAnki, trocarCurso, roteiros = null }) {
     const { cfg, blocos, bonus, registro, adiados, excluidos, anki, bonusAdiado, escala, questoes, curso } = estado;
     const [saida, setSaida] = useState("");
     const [nome, setNome] = useState("");
@@ -6014,7 +6325,23 @@ function Dados({ estado, aplicarEstado, setCfg, setBlocos, setAdiados, plano, ho
         React.createElement(Grupo, { titulo: "Curso e cronograma", resumo: nomeDoCurso(curso) },
             React.createElement(PainelCurso, { curso: curso, trocarCurso: trocarCurso, blocos: blocos })),
         React.createElement(Grupo, { titulo: "Internato", resumo: cfg.internato && (cfg.internato.blocos || []).length ? `${cfg.internato.blocos.length} blocos a partir de ${fmt(cfg.internato.inicio)}` : "não configurado" },
-            React.createElement(PainelInternato, { cfg: cfg, setCfg: setCfg })),
+            React.createElement(PainelInternato, { cfg: cfg, setCfg: setCfg }),
+            roteiros && React.createElement("div", { style: { fontSize: 12, color: C.ink2, marginTop: 10, lineHeight: 1.6 } },
+                "Roteiros dos rod\u00EDzios (",
+                roteiros.lista.length,
+                "): ",
+                roteiros.fonte === "rede" ? "arquivo do repositório" : roteiros.fonte === "guardado" ? "cópia guardada no aparelho" : "os que vieram com esta versão",
+                roteiros.atualizadoEm ? `, atualizado em ${roteiros.atualizadoEm}` : "",
+                roteiros.recebidoEm ? ` (recebido ${new Date(roteiros.recebidoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })})` : "",
+                ".",
+                roteiros.erro && React.createElement("span", { style: { color: C.amber } },
+                    " A \u00FAltima busca falhou (",
+                    roteiros.erro,
+                    "); segue valendo o que estava."),
+                " ",
+                "Chegam sem vers\u00E3o nova do app: ",
+                roteiros.lista.map((r) => r.titulo || r.casa).join(", "),
+                ".")),
         React.createElement(Grupo, { titulo: "Anki", resumo: cfgCartoes(cfg).ativo ? "flashcards do app em uso" : locAnki && locAnki.ativo ? "leitura ligada" : "leitura desligada" },
             React.createElement(PainelAnki, { cfg: cfg, setCfg: setCfg, blocos: blocos, lerAnki: lerAnki, ankiMsg: ankiMsg, locAnki: locAnki, setLocAnki: setLocAnki })),
         React.createElement(Secao, { titulo: cfg.internato ? "Capacidade fora do internato" : "Capacidade semanal", resumo: `${cfg.pontosSemana} pontos por semana` },
@@ -6595,7 +6922,9 @@ const Cartoes = {
     // configuração que entra no agendamento (retenção, data da prova, internato e escala): mudou, recalcula tudo
     definirContexto(cfg, escala) {
         const cc = cfgCartoes(cfg), esc = escala || {};
-        const chaveCfg = estavel([cc.retencao, cfg.dataProva, cfg.internato, cfg.pontosSemana, cfg.minPorPonto]);
+        // (o tempo de estudo dos roteiros dos rodízios muda a capacidade dos dias: entra na chave)
+        const assin = typeof ASSIN_ESTUDO === "string" && ASSIN_ESTUDO ? [ASSIN_ESTUDO] : [];
+        const chaveCfg = estavel([cc.retencao, cfg.dataProva, cfg.internato, cfg.pontosSemana, cfg.minPorPonto, ...assin]);
         const c0 = this.ctx;
         if (c0 && c0.chaveCfg === chaveCfg) {
             c0.cfg = cfg;

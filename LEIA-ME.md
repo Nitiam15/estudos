@@ -220,8 +220,24 @@ flashcards ficam além dela. Em Dados › Capacidade semanal dá para recalcular
 
 **Roteiro do rodízio (2.9.0).** Nos rodízios com planejamento cadastrado (por enquanto, Neurocirurgia), a aba **Semana** mostra
 o cartão *Rodízio*: horários fixos do dia, aula sugerida e as entregas com prazo, desde 14 dias antes do início. As
-marcações sincronizam entre os aparelhos. Os horários não alteram os minutos de estudo. Para outro rodízio, acrescente
-um item em `ROTEIROS` (fonte/app.jsx).
+marcações sincronizam entre os aparelhos. Os horários não alteram os minutos de estudo. Desde a 2.9.1, outro rodízio
+entra pelo arquivo `roteiros/roteiros.json` (abaixo), sem mudar o código.
+
+**Roteiros sem versão nova (2.9.1).** Os roteiros ficam em `roteiros/roteiros.json`, lido pelo app ao abrir (e ao voltar
+a ele, no máximo a cada 10 min): um rodízio novo ou uma correção aparece sem atualizar o app. A última cópia válida
+fica no aparelho para usar sem internet; um arquivo inválido é recusado e o app segue com o que tinha (Dados →
+Internato mostra a origem e o erro, se houver); sem arquivo e sem cópia, vale a Neurocirurgia que veio com o app.
+Todos os campos são opcionais menos `id` e `casa` (parte do nome do bloco, sem acentos): `semana` (horários por dia),
+`semHorario`, `depois`, `fds`, `avisos`, `frequencia`, `avaliacao`, `aulas` (marcáveis), `entregas` (uma ou várias),
+`secoes` (qualquer outra informação) e `confirmar`. Ids estáveis mantêm as marcações quando o arquivo é corrigido.
+O campo `estudo` adapta o plano ao tempo livre do rodízio, também sem versão nova: `semana` (por dia da semana) e
+`dias` (por dia do bloco, 0 = primeiro, vence a semana) aceitam `min` (minutos livres no dia, no lugar do perfil do
+bloco) e/ou `extra` (acréscimo certo, como uma tarde livre, somado depois da margem de quando a escala ainda não
+saiu), com `motivo`; `plantoesSemana` troca os plantões esperados do perfil. Plantão, folga ou "sem estudo" marcados
+na escala sempre valem mais. A meta da semana, o plano do dia e o agendamento dos cartões se refazem quando chega
+um arquivo com tempo novo, e o cartão Hoje diz quando o tempo do dia veio do roteiro.
+Durante um rodízio, o cartão também anuncia o próximo, a até 14 dias. O repositório é público: nada de nomes nem
+e-mails no arquivo.
 
 ## Flashcards no app
 
@@ -398,6 +414,7 @@ nome (a partir da 1.8 os ícones são `icone-*-v2.png`) e, mesmo assim, no tempo
 | `index.html`, `app.min.js` | o aplicativo (a página carrega o `app.min.js`, compactado) |
 | `app.js` | o mesmo código, legível (para conferir e para os testes); `node fonte/build.js` gera os dois |
 | `vendor/react.js` | biblioteca React 19.2.6 (compactada), incluída para funcionar offline |
+| `roteiros/roteiros.json` | roteiros dos rodízios do internato, lidos pelo app sem versão nova |
 | `vendor/anki-leitor.js`, `vendor/sql-wasm.*` | leitura da coleção do Anki no próprio aparelho (sql.js 1.12) |
 | `sw.js` | funcionamento offline e controle de versões |
 | `version.json` | versão publicada (usada para detectar atualizações) |

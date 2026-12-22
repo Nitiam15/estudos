@@ -1,0 +1,254 @@
+{
+ "formato": "roteiros-estudos",
+ "versao": 1,
+ "atualizadoEm": "2026-12-22",
+ "roteiros": [
+  {
+   "id": "neurocirurgia",
+   "casa": "neurocirurgia",
+   "titulo": "Neurocirurgia",
+   "semana": {
+    "1": {
+     "fixos": [
+      [
+       "07h50",
+       "Reunião científica",
+       "Anf. 6º andar"
+      ],
+      [
+       "",
+       "Evolução na enfermaria, depois da reunião"
+      ]
+     ],
+     "aula": "TCE grave"
+    },
+    "2": {
+     "fixos": [
+      [
+       "07h30",
+       "Evolução na enfermaria, após a visita"
+      ],
+      [
+       "08h30",
+       "Reunião do Tumor",
+       "Anf. 6º andar"
+      ]
+     ],
+     "aula": "HSA espontânea"
+    },
+    "3": {
+     "fixos": [
+      [
+       "08h00",
+       "Evolução na enfermaria"
+      ],
+      [
+       "08h30",
+       "Reunião da Vascular",
+       "Anf. 6º andar"
+      ],
+      [
+       "10h30",
+       "Centro de Habilidades: exame neurológico e politrauma",
+       "3º andar, Ed. Octávio de Carvalho"
+      ]
+     ],
+     "aula": "Pressão intracraniana"
+    },
+    "4": {
+     "fixos": [
+      [
+       "07h30",
+       "Evolução na enfermaria, após a visita"
+      ],
+      [
+       "08h30",
+       "Discussão de casos"
+      ]
+     ],
+     "aula": "TCE leve"
+    },
+    "5": {
+     "fixos": [
+      [
+       "08h00",
+       "Discussão de casos",
+       "Anf. 6º andar"
+      ]
+     ],
+     "aula": "Gliomas de baixo grau"
+    }
+   },
+   "depois": "Depois: metade do grupo na cirurgia, metade no PS.",
+   "fds": "Evolução diária na enfermaria. A folha de frequência inclui o fim de semana; horário não informado.",
+   "avisos": [
+    "Assinar a folha de frequência todos os dias (entrada e saída)."
+   ],
+   "entregas": {
+    "titulo": "Questões da Neurocirurgia",
+    "dia": 4,
+    "ajuda": "Último dia da primeira semana; entendido como sexta-feira, confirme com a disciplina.",
+    "itens": [
+     [
+      "tce-grave",
+      "TCE grave"
+     ],
+     [
+      "hsa",
+      "HSA espontânea"
+     ],
+     [
+      "pic",
+      "Pressão intracraniana"
+     ],
+     [
+      "tce-leve",
+      "TCE leve"
+     ],
+     [
+      "glioma",
+      "Gliomas de baixo grau"
+     ],
+     [
+      "envio",
+      "Respostas enviadas por e-mail"
+     ]
+    ]
+   },
+   "confirmar": [
+    "Prazo das questões (o dia 08/01 é interpretação do texto)",
+    "Horário do fim de semana"
+   ]
+  },
+  {
+   "id": "emergencias-ortopedicas",
+   "casa": "ortopedicas",
+   "titulo": "Emergências Ortopédicas e Traumatológicas",
+   "semHorario": "Horários diários não informados pela disciplina.",
+   "semana": {
+    "4": {
+     "fixos": [
+      [
+       "tarde",
+       "Área Verde, sem registro de frequência"
+      ]
+     ]
+    }
+   },
+   "frequencia": "Mínimo de 95%, ou seja, até 6 h de falta. Atraso acima de 15 min ou saída antecipada conta como falta. Falta justificada também conta no limite, mas dá direito a repor avaliação. Contestar o registro em até 3 dias úteis. Abaixo de 95%: reprovação, sem exame.",
+   "avaliacao": {
+    "itens": [
+     [
+      "Avaliação contínua",
+      "20%"
+     ],
+     [
+      "Prova prática",
+      "40%"
+     ],
+     [
+      "Prova cognitiva",
+      "40%"
+     ]
+    ],
+    "texto": "Média 6,0; exame entre 3,0 e 5,9. Provas ao final do módulo, sem data."
+   },
+   "aulas": {
+    "titulo": "Aulas do módulo",
+    "itens": [
+     [
+      "introdutoria",
+      "Aula introdutória"
+     ],
+     [
+      "entorse-joelho",
+      "Entorse do joelho"
+     ],
+     [
+      "mao",
+      "Urgências em cirurgia da mão"
+     ],
+     [
+      "atendimento-inicial",
+      "Atendimento inicial das urgências ortopédicas"
+     ],
+     [
+      "fraturas-expostas",
+      "Fraturas expostas"
+     ],
+     [
+      "pediatrica",
+      "Ortopedia e traumatologia pediátrica"
+     ],
+     [
+      "ombro",
+      "Luxação e instabilidade do ombro"
+     ],
+     [
+      "esporte",
+      "Medicina do esporte"
+     ],
+     [
+      "tornozelo",
+      "Entorse do tornozelo"
+     ],
+     [
+      "tumores",
+      "Tumores ósseos"
+     ],
+     [
+      "coluna",
+      "Cirurgia da coluna"
+     ],
+     [
+      "femur-idoso",
+      "Fraturas do fêmur proximal no idoso"
+     ],
+     [
+      "casos-mmii",
+      "Casos de membros inferiores"
+     ],
+     [
+      "casos-mmss",
+      "Casos de membros superiores"
+     ]
+    ]
+   },
+   "secoes": [
+    {
+     "titulo": "Carga horária",
+     "itens": [
+      "120 h: 18 teóricas e 102 práticas, com teto de 40 h práticas por semana."
+     ]
+    },
+    {
+     "titulo": "Cenários",
+     "itens": [
+      "Ambulatório Didático",
+      "Enfermaria HSP",
+      "Pronto-Socorro HSP (escala de plantão)",
+      "Hospital Vila Maria, cirurgia (escala de plantão)"
+     ]
+    }
+   ],
+   "avisos": [
+    "PS e Vila Maria são escalas de plantão: se alguém faltar, o grupo cobre."
+   ],
+   "confirmar": [
+    "Escala de plantões, horários e locais",
+    "Datas das provas",
+    "Prazo para justificar falta (a carta remete ao Regimento, que não foi enviado)",
+    "As 102 h práticas não cabem em 2 semanas com o teto de 40 h (máximo de 80 h)"
+   ],
+   "estudo": {
+    "semana": {
+     "4": {
+      "extra": 180,
+      "motivo": "Área Verde à tarde (+3 h)"
+     }
+    },
+    "nota": "Só a Área Verde de quinta está nos documentos; os outros dias seguem o perfil do bloco (UTI ou pronto-socorro) até a disciplina informar os horários."
+   }
+  }
+ ]
+}
