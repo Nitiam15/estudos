@@ -1,5 +1,5 @@
 const { useState, useEffect, useMemo, useCallback, useRef } = React;
-const APP_VERSION = "2.8.2";
+const APP_VERSION = "2.9.0";
 
 /* ============================================================
    PLANEJAMENTO DE ESTUDOS — provas de residência (Unifesp e USP-SP)
@@ -392,6 +392,38 @@ function blocosInternato(cfg) {
     const ini = d, fim = addDays(d, dias - 1); d = addDays(fim, 1);
     return { ...b, ini, fim };
   });
+}
+/* Roteiro de cada rodízio (horários fixos, aula sugerida e entregas), a partir do planejamento da disciplina.
+   Não muda os minutos de estudo: é a agenda do dia no cartão "Rodízio" da aba Semana. O bloco é reconhecido pelo nome
+   (casa), então vale para qualquer grupo. semana: dia da semana (1 = segunda) → { fixos: [[hora, o quê, onde]], aula }.
+   entregas: dia = dias corridos desde o início do bloco. O que foi marcado fica em cfg["entrega|<data do início>|<id>"],
+   uma chave por item, para dois aparelhos não se sobrescreverem.
+   O repositório é público: sem e-mails nem nomes de professores aqui. */
+const ROTEIROS = [{
+  casa: "neurocirurgia",
+  semana: {
+    1: { fixos: [["07h50", "Reunião científica", "Anf. 6º andar"], ["", "Evolução na enfermaria, depois da reunião"]], aula: "TCE grave" },
+    2: { fixos: [["07h30", "Evolução na enfermaria, após a visita"], ["08h30", "Reunião do Tumor", "Anf. 6º andar"]], aula: "HSA espontânea" },
+    3: { fixos: [["08h00", "Evolução na enfermaria"], ["08h30", "Reunião da Vascular", "Anf. 6º andar"],
+      ["10h30", "Centro de Habilidades: exame neurológico e politrauma", "3º andar, Ed. Octávio de Carvalho"]], aula: "Pressão intracraniana" },
+    4: { fixos: [["07h30", "Evolução na enfermaria, após a visita"], ["08h30", "Discussão de casos"]], aula: "TCE leve" },
+    5: { fixos: [["08h00", "Discussão de casos", "Anf. 6º andar"]], aula: "Gliomas de baixo grau" },
+  },
+  depois: "Depois: metade do grupo na cirurgia, metade no PS.",
+  fds: "Evolução diária na enfermaria. A folha de frequência inclui o fim de semana; horário não informado.",
+  avisos: ["Assinar a folha de frequência todos os dias (entrada e saída)."],
+  entregas: { titulo: "Questões da Neurocirurgia", dia: 4, ajuda: "Último dia da primeira semana; entendido como sexta-feira, confirme com a disciplina.",
+    itens: [["tce-grave", "TCE grave"], ["hsa", "HSA espontânea"], ["pic", "Pressão intracraniana"], ["tce-leve", "TCE leve"],
+      ["glioma", "Gliomas de baixo grau"], ["envio", "Respostas enviadas por e-mail"]] },
+}];
+const roteiroDe = (bloco) => { const n = String((bloco && bloco.nome) || "").toLowerCase(); return ROTEIROS.find((r) => n.includes(r.casa)) || null; };
+const chaveEntrega = (bloco, id) => `entrega|${bloco.ini}|${id}`;
+// bloco com roteiro em andamento ou, na véspera (até 14 dias antes), o próximo a começar
+function rodizioAtual(cfg, hoje) {
+  const l = blocosInternato(cfg);
+  const agora = l.find((b) => b.ini <= hoje && hoje <= b.fim);
+  const b = agora && roteiroDe(agora) ? agora : l.find((x) => x.ini > hoje && diffDays(hoje, x.ini) <= 14 && roteiroDe(x));
+  return b ? { bloco: b, roteiro: roteiroDe(b), faltam: Math.max(0, diffDays(hoje, b.ini)) } : null;
 }
 const mesConfirmado = (escala, data) => !!(escala && escala[data.slice(0, 7)]);
 // minutos disponíveis num dia e o motivo
@@ -2413,7 +2445,7 @@ function App() {
         {aba === "semana" && <Semana plano={plano} cfg={cfg} registro={registro} segAtual={segAtual} concluir={concluir}
           desfazer={desfazer} partes={{ concluir: concluirParte, desfazer: desfazerPartes }} anki={ankiEfetivo} trocarBonus={trocarBonus} manterBonus={marcarPerguntado} bonusAdiado={bonusAdiado}
           abrirManter={regAtual ? () => setManterAberto(true) : null} dias={dias} hoje={hoje}
-          questoes={questoes} registrarQuestoes={registrarQuestoes} irParaEscala={() => setAba("plano")}
+          questoes={questoes} registrarQuestoes={registrarQuestoes} irParaEscala={() => setAba("plano")} setCfg={setCfg}
           flash={cartoesAtivos ? { estudar: () => estudar(null, "Todos os baralhos") } : null}
           leitorAnki={!cartoesAtivos && locAnki.ativo ? { fonte: fonteAnki(locAnki), msg: ankiMsg, ler: lerAnki, dono: (outroLeitor(cfg) || {}).nome } : null} />}
         {aba === "plano" && <PlanoSemanal plano={plano} segAtual={segAtual} cfg={cfg} escala={escala} hoje={hoje}
@@ -2780,6 +2812,55 @@ function CartaoHoje({ dia, concluir, partes = null, cfg, anki, irParaEscala, fla
   );
 }
 
+// rodízio do internato: horários de hoje (ou do primeiro dia, antes de começar), a semana inteira e a entrega
+function CartaoRodizio({ cfg, setCfg, hoje }) {
+  const [aberto, setAberto] = useState(false);
+  const r = useMemo(() => rodizioAtual(cfg, hoje), [cfg, hoje]);
+  if (!r) return null;
+  const { bloco, roteiro, faltam } = r, dia = faltam ? bloco.ini : hoje, dow = parse(dia).getDay();
+  const e = roteiro.entregas, prazo = addDays(bloco.ini, e.dia), restam = diffDays(hoje, prazo);
+  const feito = (id) => !!cfg[chaveEntrega(bloco, id)];
+  const n = e.itens.filter(([id]) => feito(id)).length, tudo = n === e.itens.length;
+  const marcar = (id, v) => setCfg((c) => { const x = { ...c }, k = chaveEntrega(bloco, id); if (v) x[k] = hoje; else delete x[k]; return x; });
+  const linhas = (d) => (
+    <div>
+      {d.fixos.map(([h, o, onde], i) => (
+        <div key={i} style={{ display: "flex", gap: 10, fontSize: 13.5, lineHeight: 1.45, padding: "2px 0" }}>
+          <span style={{ width: 44, flexShrink: 0, color: C.acento, fontVariantNumeric: "tabular-nums" }}>{h}</span>
+          <span>{o}{onde && <span style={{ color: C.ink2, fontSize: 12 }}> · {onde}</span>}</span>
+        </div>))}
+      {d.aula && <div style={nota(3)}>Aula sugerida: {d.aula}</div>}
+    </div>);
+  const doDia = roteiro.semana[dow];
+  return (
+    <section aria-label="Rodízio do internato" style={{ background: C.surface, borderRadius: 12, padding: "12px", marginTop: 14, border: `1px solid ${C.line}` }}>
+      <div style={{ fontFamily: SERIF, fontSize: 16 }}>Rodízio · {bloco.nome}</div>
+      <div style={nota(4)}>{fmtCurto(bloco.ini)} a {fmtCurto(bloco.fim)}
+        {faltam ? ` · começa ${faltam === 1 ? "amanhã" : `em ${faltam} dias`}` : ` · dia ${diffDays(bloco.ini, hoje) + 1} de ${diffDays(bloco.ini, bloco.fim) + 1}`}</div>
+      <div style={{ marginTop: 9 }}>
+        {faltam > 0 && <div style={{ ...nota(0), marginBottom: 3 }}>Primeiro dia ({nomeDia(dia)}):</div>}
+        {doDia ? <>{linhas(doDia)}<div style={nota(3)}>{roteiro.depois}</div></> : <div style={nota(0)}>{roteiro.fds}</div>}
+      </div>
+      <div style={{ borderTop: `1px solid ${C.line}`, marginTop: 10, paddingTop: 9 }}>
+        <div style={{ fontSize: 13 }}>{e.titulo} · {n} de {e.itens.length}
+          <span style={{ color: tudo ? C.ok : restam < 0 ? C.red : restam <= 2 ? C.amber : C.ink2, fontSize: 12 }}>
+            {" · "}{tudo ? "concluído" : restam < 0 ? `prazo era ${fmtCurto(prazo)}` : `até ${nomeDia(prazo)}, ${fmtCurto(prazo)}${restam === 0 ? " (hoje)" : ""}`}</span></div>
+      </div>
+      <button onClick={() => setAberto(!aberto)} aria-expanded={aberto} style={{ border: "none", background: "none", padding: "9px 0 0", cursor: "pointer",
+        color: C.acento, fontSize: 12.5, fontFamily: SANS }}>{aberto ? "▾" : "▸"} Entrega e semana inteira</button>
+      {aberto && <div style={{ marginTop: 8 }}>
+        {e.itens.map(([id, nome]) => <div key={id} style={{ padding: "4px 0" }}>
+          <Opcao marcada={feito(id)} aoMudar={(v) => marcar(id, v)}>{nome}</Opcao></div>)}
+        <div style={nota(4)}>{e.ajuda}</div>
+        {[1, 2, 3, 4, 5].map((k) => <div key={k} style={{ marginTop: 11 }}>
+          <div style={{ fontSize: 12, fontWeight: 600, color: C.ink2, marginBottom: 2 }}>{DIA_SEM[k]}</div>{linhas(roteiro.semana[k])}</div>)}
+        <div style={{ marginTop: 11 }}><div style={{ fontSize: 12, fontWeight: 600, color: C.ink2 }}>sáb e dom</div><div style={nota(2)}>{roteiro.fds}</div></div>
+        {roteiro.avisos.map((a) => <div key={a} style={nota(9)}>{a}</div>)}
+      </div>}
+    </section>
+  );
+}
+
 // registro de acertos de um bloco de questões
 const BANCAS = ["", "Unifesp", "USP-SP", "Outra", "Mista"];
 function FormQuestoes({ inicial, salvar, cancelar }) {
@@ -2809,7 +2890,7 @@ function FormQuestoes({ inicial, salvar, cancelar }) {
 const pctAcerto = (r) => (r && r.feitas ? Math.round((100 * r.acertos) / r.feitas) : 0);
 
 function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, partes = null, anki, trocarBonus, manterBonus, bonusAdiado, abrirManter, leitorAnki,
-  dias = [], hoje, questoes = {}, registrarQuestoes, irParaEscala, flash = null }) {
+  dias = [], hoje, questoes = {}, registrarQuestoes, irParaEscala, flash = null, setCfg }) {
   const [trocaAberta, setTrocaAberta] = useState(false);
   const s = registro[segAtual] || { planejados: [], feitos: [] };
   const feitos = new Set(s.feitos);
@@ -2839,6 +2920,7 @@ function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, partes = n
   return (
     <div>
       {deHoje && <CartaoHoje dia={deHoje} concluir={concluir} partes={partes} cfg={cfg} anki={anki} irParaEscala={irParaEscala} flash={flash} />}
+      {setCfg && <CartaoRodizio cfg={cfg} setCfg={setCfg} hoje={hoje} />}
       <TrocaBonus itens={todosItens.filter((i) => i.tipo === "bonus")} aberto={trocaAberta} setAberto={setTrocaAberta}
         trocar={trocarBonus} manter={manterBonus} perguntado={!!s.bonusPerguntado} />
       {sem && sem.pontos > sem.cap && (

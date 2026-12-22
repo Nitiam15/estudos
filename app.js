@@ -1617,7 +1617,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 
 "use strict";
 const { useState, useEffect, useMemo, useCallback, useRef } = React;
-const APP_VERSION = "2.8.2";
+const APP_VERSION = "2.9.0";
 /* ============================================================
    PLANEJAMENTO DE ESTUDOS — provas de residência (Unifesp e USP-SP)
    Cronograma padrão: MEDPlanner | MEDCURSO 2026 (Notion); outro curso entra pelo importador
@@ -2041,6 +2041,38 @@ function blocosInternato(cfg) {
         d = addDays(fim, 1);
         return { ...b, ini, fim };
     });
+}
+/* Roteiro de cada rodízio (horários fixos, aula sugerida e entregas), a partir do planejamento da disciplina.
+   Não muda os minutos de estudo: é a agenda do dia no cartão "Rodízio" da aba Semana. O bloco é reconhecido pelo nome
+   (casa), então vale para qualquer grupo. semana: dia da semana (1 = segunda) → { fixos: [[hora, o quê, onde]], aula }.
+   entregas: dia = dias corridos desde o início do bloco. O que foi marcado fica em cfg["entrega|<data do início>|<id>"],
+   uma chave por item, para dois aparelhos não se sobrescreverem.
+   O repositório é público: sem e-mails nem nomes de professores aqui. */
+const ROTEIROS = [{
+        casa: "neurocirurgia",
+        semana: {
+            1: { fixos: [["07h50", "Reunião científica", "Anf. 6º andar"], ["", "Evolução na enfermaria, depois da reunião"]], aula: "TCE grave" },
+            2: { fixos: [["07h30", "Evolução na enfermaria, após a visita"], ["08h30", "Reunião do Tumor", "Anf. 6º andar"]], aula: "HSA espontânea" },
+            3: { fixos: [["08h00", "Evolução na enfermaria"], ["08h30", "Reunião da Vascular", "Anf. 6º andar"],
+                    ["10h30", "Centro de Habilidades: exame neurológico e politrauma", "3º andar, Ed. Octávio de Carvalho"]], aula: "Pressão intracraniana" },
+            4: { fixos: [["07h30", "Evolução na enfermaria, após a visita"], ["08h30", "Discussão de casos"]], aula: "TCE leve" },
+            5: { fixos: [["08h00", "Discussão de casos", "Anf. 6º andar"]], aula: "Gliomas de baixo grau" },
+        },
+        depois: "Depois: metade do grupo na cirurgia, metade no PS.",
+        fds: "Evolução diária na enfermaria. A folha de frequência inclui o fim de semana; horário não informado.",
+        avisos: ["Assinar a folha de frequência todos os dias (entrada e saída)."],
+        entregas: { titulo: "Questões da Neurocirurgia", dia: 4, ajuda: "Último dia da primeira semana; entendido como sexta-feira, confirme com a disciplina.",
+            itens: [["tce-grave", "TCE grave"], ["hsa", "HSA espontânea"], ["pic", "Pressão intracraniana"], ["tce-leve", "TCE leve"],
+                ["glioma", "Gliomas de baixo grau"], ["envio", "Respostas enviadas por e-mail"]] },
+    }];
+const roteiroDe = (bloco) => { const n = String((bloco && bloco.nome) || "").toLowerCase(); return ROTEIROS.find((r) => n.includes(r.casa)) || null; };
+const chaveEntrega = (bloco, id) => `entrega|${bloco.ini}|${id}`;
+// bloco com roteiro em andamento ou, na véspera (até 14 dias antes), o próximo a começar
+function rodizioAtual(cfg, hoje) {
+    const l = blocosInternato(cfg);
+    const agora = l.find((b) => b.ini <= hoje && hoje <= b.fim);
+    const b = agora && roteiroDe(agora) ? agora : l.find((x) => x.ini > hoje && diffDays(hoje, x.ini) <= 14 && roteiroDe(x));
+    return b ? { bloco: b, roteiro: roteiroDe(b), faltam: Math.max(0, diffDays(hoje, b.ini)) } : null;
 }
 const mesConfirmado = (escala, data) => !!(escala && escala[data.slice(0, 7)]);
 // minutos disponíveis num dia e o motivo
@@ -4670,7 +4702,7 @@ function App() {
             ? React.createElement(Cabecalho, { plano: plano, cfg: cfg, blocos: blocos, hoje: hoje, registro: registro, segAtual: segAtual, sync: sync, curso: curso })
             : React.createElement(CabecalhoCompacto, { titulo: (abas.find(([k]) => k === aba) || [])[1], cfg: cfg, registro: registro, segAtual: segAtual, sync: sync, curso: curso }),
         React.createElement("div", { style: { padding: "0 14px calc(150px + env(safe-area-inset-bottom))" } },
-            aba === "semana" && React.createElement(Semana, { plano: plano, cfg: cfg, registro: registro, segAtual: segAtual, concluir: concluir, desfazer: desfazer, partes: { concluir: concluirParte, desfazer: desfazerPartes }, anki: ankiEfetivo, trocarBonus: trocarBonus, manterBonus: marcarPerguntado, bonusAdiado: bonusAdiado, abrirManter: regAtual ? () => setManterAberto(true) : null, dias: dias, hoje: hoje, questoes: questoes, registrarQuestoes: registrarQuestoes, irParaEscala: () => setAba("plano"), flash: cartoesAtivos ? { estudar: () => estudar(null, "Todos os baralhos") } : null, leitorAnki: !cartoesAtivos && locAnki.ativo ? { fonte: fonteAnki(locAnki), msg: ankiMsg, ler: lerAnki, dono: (outroLeitor(cfg) || {}).nome } : null }),
+            aba === "semana" && React.createElement(Semana, { plano: plano, cfg: cfg, registro: registro, segAtual: segAtual, concluir: concluir, desfazer: desfazer, partes: { concluir: concluirParte, desfazer: desfazerPartes }, anki: ankiEfetivo, trocarBonus: trocarBonus, manterBonus: marcarPerguntado, bonusAdiado: bonusAdiado, abrirManter: regAtual ? () => setManterAberto(true) : null, dias: dias, hoje: hoje, questoes: questoes, registrarQuestoes: registrarQuestoes, irParaEscala: () => setAba("plano"), setCfg: setCfg, flash: cartoesAtivos ? { estudar: () => estudar(null, "Todos os baralhos") } : null, leitorAnki: !cartoesAtivos && locAnki.ativo ? { fonte: fonteAnki(locAnki), msg: ankiMsg, ler: lerAnki, dono: (outroLeitor(cfg) || {}).nome } : null }),
             aba === "plano" && React.createElement(PlanoSemanal, { plano: plano, segAtual: segAtual, cfg: cfg, escala: escala, hoje: hoje, marcarDia: marcarDia, confirmarMes: confirmarMes, irParaDados: () => setAba("dados") }),
             aba === "cartoes" && React.createElement(PainelCartoes, { cfg: cfg, setCfg: setCfg, estudar: estudar, editar: (n) => setEditando(n), blocos: blocos }),
             React.createElement(AvaliacoesAuto, { cfg: cfg }),
@@ -4958,6 +4990,75 @@ function CartaoHoje({ dia, concluir, partes = null, cfg, anki, irParaEscala, fla
             dia.cap > 0 && !dia.itens.length && React.createElement("div", { style: { ...nota(0), marginBottom: 8 } }, "Nada mais para hoje. O que falta da meta est\u00E1 nos pr\u00F3ximos dias."),
             dia.itens.map((it) => React.createElement(Item, { key: it.id, item: it, concluir: concluir, partes: partes, cfg: cfg, anki: anki })))));
 }
+// rodízio do internato: horários de hoje (ou do primeiro dia, antes de começar), a semana inteira e a entrega
+function CartaoRodizio({ cfg, setCfg, hoje }) {
+    const [aberto, setAberto] = useState(false);
+    const r = useMemo(() => rodizioAtual(cfg, hoje), [cfg, hoje]);
+    if (!r)
+        return null;
+    const { bloco, roteiro, faltam } = r, dia = faltam ? bloco.ini : hoje, dow = parse(dia).getDay();
+    const e = roteiro.entregas, prazo = addDays(bloco.ini, e.dia), restam = diffDays(hoje, prazo);
+    const feito = (id) => !!cfg[chaveEntrega(bloco, id)];
+    const n = e.itens.filter(([id]) => feito(id)).length, tudo = n === e.itens.length;
+    const marcar = (id, v) => setCfg((c) => { const x = { ...c }, k = chaveEntrega(bloco, id); if (v)
+        x[k] = hoje;
+    else
+        delete x[k]; return x; });
+    const linhas = (d) => (React.createElement("div", null,
+        d.fixos.map(([h, o, onde], i) => (React.createElement("div", { key: i, style: { display: "flex", gap: 10, fontSize: 13.5, lineHeight: 1.45, padding: "2px 0" } },
+            React.createElement("span", { style: { width: 44, flexShrink: 0, color: C.acento, fontVariantNumeric: "tabular-nums" } }, h),
+            React.createElement("span", null,
+                o,
+                onde && React.createElement("span", { style: { color: C.ink2, fontSize: 12 } },
+                    " \u00B7 ",
+                    onde))))),
+        d.aula && React.createElement("div", { style: nota(3) },
+            "Aula sugerida: ",
+            d.aula)));
+    const doDia = roteiro.semana[dow];
+    return (React.createElement("section", { "aria-label": "Rod\u00EDzio do internato", style: { background: C.surface, borderRadius: 12, padding: "12px", marginTop: 14, border: `1px solid ${C.line}` } },
+        React.createElement("div", { style: { fontFamily: SERIF, fontSize: 16 } },
+            "Rod\u00EDzio \u00B7 ",
+            bloco.nome),
+        React.createElement("div", { style: nota(4) },
+            fmtCurto(bloco.ini),
+            " a ",
+            fmtCurto(bloco.fim),
+            faltam ? ` · começa ${faltam === 1 ? "amanhã" : `em ${faltam} dias`}` : ` · dia ${diffDays(bloco.ini, hoje) + 1} de ${diffDays(bloco.ini, bloco.fim) + 1}`),
+        React.createElement("div", { style: { marginTop: 9 } },
+            faltam > 0 && React.createElement("div", { style: { ...nota(0), marginBottom: 3 } },
+                "Primeiro dia (",
+                nomeDia(dia),
+                "):"),
+            doDia ? React.createElement(React.Fragment, null,
+                linhas(doDia),
+                React.createElement("div", { style: nota(3) }, roteiro.depois)) : React.createElement("div", { style: nota(0) }, roteiro.fds)),
+        React.createElement("div", { style: { borderTop: `1px solid ${C.line}`, marginTop: 10, paddingTop: 9 } },
+            React.createElement("div", { style: { fontSize: 13 } },
+                e.titulo,
+                " \u00B7 ",
+                n,
+                " de ",
+                e.itens.length,
+                React.createElement("span", { style: { color: tudo ? C.ok : restam < 0 ? C.red : restam <= 2 ? C.amber : C.ink2, fontSize: 12 } },
+                    " · ",
+                    tudo ? "concluído" : restam < 0 ? `prazo era ${fmtCurto(prazo)}` : `até ${nomeDia(prazo)}, ${fmtCurto(prazo)}${restam === 0 ? " (hoje)" : ""}`))),
+        React.createElement("button", { onClick: () => setAberto(!aberto), "aria-expanded": aberto, style: { border: "none", background: "none", padding: "9px 0 0", cursor: "pointer",
+                color: C.acento, fontSize: 12.5, fontFamily: SANS } },
+            aberto ? "▾" : "▸",
+            " Entrega e semana inteira"),
+        aberto && React.createElement("div", { style: { marginTop: 8 } },
+            e.itens.map(([id, nome]) => React.createElement("div", { key: id, style: { padding: "4px 0" } },
+                React.createElement(Opcao, { marcada: feito(id), aoMudar: (v) => marcar(id, v) }, nome))),
+            React.createElement("div", { style: nota(4) }, e.ajuda),
+            [1, 2, 3, 4, 5].map((k) => React.createElement("div", { key: k, style: { marginTop: 11 } },
+                React.createElement("div", { style: { fontSize: 12, fontWeight: 600, color: C.ink2, marginBottom: 2 } }, DIA_SEM[k]),
+                linhas(roteiro.semana[k]))),
+            React.createElement("div", { style: { marginTop: 11 } },
+                React.createElement("div", { style: { fontSize: 12, fontWeight: 600, color: C.ink2 } }, "s\u00E1b e dom"),
+                React.createElement("div", { style: nota(2) }, roteiro.fds)),
+            roteiro.avisos.map((a) => React.createElement("div", { key: a, style: nota(9) }, a)))));
+}
 // registro de acertos de um bloco de questões
 const BANCAS = ["", "Unifesp", "USP-SP", "Outra", "Mista"];
 function FormQuestoes({ inicial, salvar, cancelar }) {
@@ -4983,7 +5084,7 @@ function FormQuestoes({ inicial, salvar, cancelar }) {
             feitas !== "" && acertos !== "" && !valido && React.createElement("span", { style: { fontSize: 11.5, color: C.red } }, "Acertos n\u00E3o podem passar das feitas."))));
 }
 const pctAcerto = (r) => (r && r.feitas ? Math.round((100 * r.acertos) / r.feitas) : 0);
-function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, partes = null, anki, trocarBonus, manterBonus, bonusAdiado, abrirManter, leitorAnki, dias = [], hoje, questoes = {}, registrarQuestoes, irParaEscala, flash = null }) {
+function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, partes = null, anki, trocarBonus, manterBonus, bonusAdiado, abrirManter, leitorAnki, dias = [], hoje, questoes = {}, registrarQuestoes, irParaEscala, flash = null, setCfg }) {
     const [trocaAberta, setTrocaAberta] = useState(false);
     const s = registro[segAtual] || { planejados: [], feitos: [] };
     const feitos = new Set(s.feitos);
@@ -5014,6 +5115,7 @@ function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, partes = n
     const metaPts = s.planejados.reduce((a, p) => a + (p.peso || 0), 0);
     return (React.createElement("div", null,
         deHoje && React.createElement(CartaoHoje, { dia: deHoje, concluir: concluir, partes: partes, cfg: cfg, anki: anki, irParaEscala: irParaEscala, flash: flash }),
+        setCfg && React.createElement(CartaoRodizio, { cfg: cfg, setCfg: setCfg, hoje: hoje }),
         React.createElement(TrocaBonus, { itens: todosItens.filter((i) => i.tipo === "bonus"), aberto: trocaAberta, setAberto: setTrocaAberta, trocar: trocarBonus, manter: manterBonus, perguntado: !!s.bonusPerguntado }),
         sem && sem.pontos > sem.cap && (React.createElement("div", { style: { marginTop: 14 } },
             React.createElement(Aviso, null, sem.itens.some((i) => i.fixado)

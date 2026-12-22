@@ -218,6 +218,11 @@ revista uma vez por semana, no sábado) sai de cada dia do internato, na meta e 
 o tempo do dia, a parte dos flashcards e o que fica para o plano. Fora do internato, a meta é de pontos fixos e os
 flashcards ficam além dela. Em Dados › Capacidade semanal dá para recalcular esse tempo na hora.
 
+**Roteiro do rodízio (2.9.0).** Nos rodízios com planejamento cadastrado (por enquanto, Neurocirurgia), a aba **Semana** mostra
+o cartão *Rodízio*: horários fixos do dia, aula sugerida e as entregas com prazo, desde 14 dias antes do início. As
+marcações sincronizam entre os aparelhos. Os horários não alteram os minutos de estudo. Para outro rodízio, acrescente
+um item em `ROTEIROS` (fonte/app.jsx).
+
 ## Flashcards no app
 
 A aba **Cartões** guarda e agenda os flashcards no próprio app, sem depender do Anki depois da importação.
