@@ -357,6 +357,10 @@ prova (27 mil respostas), num navegador com a CPU limitada a 1/4 (celular médio
 guardado no aparelho para a próxima abertura; durante a sessão de estudo, o que fica por baixo (aba Cartões, plano,
 gráfico) espera a sessão fechar para se atualizar; e a página carrega o código compactado (`app.min.js`).
 
+**Ortopedia Pediátrica (2.8.2).** O baralho novo dos lotes de 22/12 (slug `ortopedia-pediatrica`) fica ligado às
+aulas Ortopedia I e II, como o de Ortopedia. A ligação dos baralhos dos lotes às aulas é refeita uma vez sempre que o
+mapa `AULAS_DOS_LOTES` muda, mesmo com os lotes já importados (só os baralhos dos lotes; o resto fica como está).
+
 **Ícone do app instalado.** O Chrome só troca o ícone de um app já instalado quando o arquivo do ícone muda de
 nome (a partir da 1.8 os ícones são `icone-*-v2.png`) e, mesmo assim, no tempo dele:
 - *Computador (Chrome 144+)*: menu **⋮** do app → **Revisar atualização do app** (aparece quando há ícone novo)

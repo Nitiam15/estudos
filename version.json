@@ -1,1 +1,1 @@
-{"versao": "2.8.1", "notas": "Mais rápido: responder um cartão leva ~50 ms (antes até 250 ms com histórico grande), a abertura ficou até 0,2 s mais curta e a página carrega o código compactado. Botão voltar do celular: não fecha mais o app; fecha o que estiver aberto por cima e, sem nada aberto, volta para a Semana."}
+{"versao": "2.8.2", "notas": "Os cards de Ortopedia Pediátrica (lotes de 22/12) ficam ligados às aulas de Ortopedia I e II: entram junto quando você assiste a essas aulas."}

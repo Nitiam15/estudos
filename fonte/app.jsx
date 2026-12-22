@@ -1,5 +1,5 @@
 const { useState, useEffect, useMemo, useCallback, useRef } = React;
-const APP_VERSION = "2.8.1";
+const APP_VERSION = "2.8.2";
 
 /* ============================================================
    PLANEJAMENTO DE ESTUDOS — provas de residência (Unifesp e USP-SP)
@@ -1549,7 +1549,8 @@ const AULAS_DOS_LOTES = {
   "dermato-eczema": ["Dermatologia II"],
   "dermato-farmacodermias": ["Dermatologia II"],
   "dermato-psoriase-bulhoses-cancer": ["Dermatologia II"],
-  "ortopedia": ["Ortopedia I", "Ortopedia II"]
+  "ortopedia": ["Ortopedia I", "Ortopedia II"],
+  "ortopedia-pediatrica": ["Ortopedia I", "Ortopedia II"]
 };
 // tema da aula começa pelo nome dado (sem confundir "Neurologia I" com "Neurologia II")
 const casaTema = (tema, nome) => { const t = normal(tema), n = normal(nome); return t === n || (t.startsWith(n) && !/[a-z0-9]/.test(t[n.length])); };
@@ -1920,7 +1921,8 @@ function App() {
     if (!pronto || !nuvemPronta || !cartoesAtivos) return;
     const decks = [...new Set([...Cartoes.notas.values()].filter((n) => !n.apagada && String(n.origem || "").startsWith("lote:")).map((n) => n.baralho))].sort();
     if (!decks.length) return;
-    const assin = "v2:" + fnv(decks.join("\n")).toString(36);
+    // (a assinatura inclui o mapa: um slug novo no mapa refaz a associação uma vez, mesmo com os baralhos já importados)
+    const assin = "v3:" + fnv(decks.join("\n") + "\n" + JSON.stringify(AULAS_DOS_LOTES)).toString(36);
     if (cfgCartoes(cfg).lotesAssociados === assin) return;
     setCfg((c) => ({ ...c, ankiMapa: remapearBaralhos(c.ankiMapa || {}, blocos, baralhosDoApp(), slugsDosBaralhos()), cartoes: { ...cfgCartoes(c), lotesAssociados: assin } }));
   }, [pronto, nuvemPronta, cartoesAtivos, assinaturaBaralhos]);
