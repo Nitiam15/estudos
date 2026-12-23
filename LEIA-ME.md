@@ -221,6 +221,13 @@ dia, a parte dos flashcards e o que fica para o plano. Desde a 2.9.2 isso vale t
 semana são o tempo total de estudo, com os flashcards dentro dele, e a carga de cada dia (plano + flashcards) cabe no
 tempo do dia. Em Dados › Capacidade semanal dá para recalcular esse tempo na hora.
 
+**Usabilidade e segurança (2.9.3).** Botões e caixas de marcar com área de toque de 44 px; cabeçalho da Semana
+compacto (o cartão Hoje aparece na primeira tela); botão + que some ao rolar para baixo; "Importar todos" no alto dos
+Lotes do Claude, com a lista recolhida; fontes mínimas maiores e rótulos do gráfico de pontos legíveis no celular. O
+`index.html` traz uma política de segurança de conteúdo (CSP): só scripts do próprio app e do Firebase/Google, imagens
+só locais (os cartões), nada de objetos ou formulários externos. Um HTML de cartão que escapasse da limpeza não conseguiria
+rodar script nem chamar outro site.
+
 **Meta da semana × dias (2.9.2).** Um item só entra numa semana se couber inteiro na capacidade dela (antes, o primeiro
 item de uma semana vazia entrava mesmo maior que ela). A semana em andamento conta só o tempo dos dias que restam (de
 hoje em diante, menos o já feito hoje) mais o que já foi feito: se dias passam sem estudo, sai da meta o que não cabe

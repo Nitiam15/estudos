@@ -1,5 +1,5 @@
 const { useState, useEffect, useMemo, useCallback, useRef } = React;
-const APP_VERSION = "2.9.2";
+const APP_VERSION = "2.9.3";
 
 /* ============================================================
    PLANEJAMENTO DE ESTUDOS — provas de residência (Unifesp e USP-SP)
@@ -2040,6 +2040,14 @@ function App() {
   const [curso, setCurso] = useState(null);        // curso importado (null = MEDCURSO 2026, do código)
   const [ger, setGer] = useState(0);               // geração do estado recebido da sincronização (ver Sync.enviar)
   const [aba, setAba] = useState("semana");
+  // botão + some ao rolar para baixo e volta ao rolar para cima (2.9.3): não fica por cima do texto que se está lendo
+  const [fabOculto, setFabOculto] = useState(false);
+  useEffect(() => {
+    let y0 = window.scrollY;
+    const f = () => { const y = window.scrollY; if (y < 80 || y < y0 - 6) setFabOculto(false); else if (y > y0 + 6) setFabOculto(true); y0 = y; };
+    window.addEventListener("scroll", f, { passive: true });
+    return () => window.removeEventListener("scroll", f);
+  }, []);
   const hoje = useHoje();
   const segAtual = sabado(hoje);
 
@@ -2665,13 +2673,16 @@ function App() {
         sugestoes={sugestoesCartao} />}
       {/* atalho para criar flashcards de qualquer aba */}
       {!estudo && editando === undefined && aba !== "dados" && aba !== "mapa" && <button aria-label="Novo flashcard" onClick={() => setEditando(null)}
+        tabIndex={fabOculto ? -1 : 0} aria-hidden={fabOculto || undefined}
         style={{ position: "fixed", right: 16, bottom: "calc(76px + env(safe-area-inset-bottom))", zIndex: 25, width: 52, height: 52, borderRadius: 26, border: "none", cursor: "pointer",
-          background: C.acento, color: C.noite, fontSize: 30, lineHeight: 1, fontFamily: SANS, boxShadow: "0 4px 14px rgba(0,0,0,0.32)" }}>+</button>}
+          background: C.acento, color: C.noite, fontSize: 30, lineHeight: 1, fontFamily: SANS, boxShadow: "0 4px 14px rgba(0,0,0,0.32)",
+          transition: "transform .2s, opacity .2s", transform: fabOculto ? "translateY(90px)" : "none", opacity: fabOculto ? 0 : 1,
+          pointerEvents: fabOculto ? "none" : "auto" }}>+</button>}
       <nav style={{ position: "fixed", bottom: 0, left: 0, right: 0, display: "flex", background: C.surface, borderTop: `1px solid ${C.line}`, zIndex: 20,
         paddingBottom: "env(safe-area-inset-bottom)" }}>
         {abas.map(([k, l]) => (
           <button key={k} onClick={() => { setAba(k); window.scrollTo(0, 0); }} aria-current={aba === k ? "page" : undefined} style={{
-            flex: 1, minHeight: 58, padding: "7px 2px 8px", border: "none", background: "none", fontFamily: SANS, fontSize: 11,
+            flex: 1, minHeight: 58, padding: "7px 2px 8px", border: "none", background: "none", fontFamily: SANS, fontSize: 12,
             cursor: "pointer", color: aba === k ? C.acento : C.ink2, fontWeight: aba === k ? 650 : 450, display: "flex", flexDirection: "column",
             alignItems: "center", justifyContent: "center", gap: 3,
             borderTop: aba === k ? `2px solid ${C.acento}` : "2px solid transparent", marginTop: -1 }}><IconeAba k={k} />{l}</button>
@@ -2729,7 +2740,7 @@ function Anel({ pct, tamanho = 84, traco = 7, rotulo }) {
       <circle cx={tamanho / 2} cy={tamanho / 2} r={r} fill="none" stroke={corDoProgresso(pct)} strokeWidth={traco}
         strokeDasharray={`${circ * pct} ${circ}`} strokeLinecap="round" transform={`rotate(-90 ${tamanho / 2} ${tamanho / 2})`} />
       <text x="50%" y="47%" textAnchor="middle" dy="0.1em" fill={C.ink} fontSize="21" fontFamily={SERIF}>{rotulo}</text>
-      <text x="50%" y="68%" textAnchor="middle" fill={C.ink2} fontSize="9.5" fontFamily={SANS}
+      <text x="50%" y="68%" textAnchor="middle" fill={C.ink2} fontSize="10.5" fontFamily={SANS}
         letterSpacing="0.08em">PONTOS</text>
     </svg>
   );
@@ -2758,39 +2769,30 @@ function Cabecalho({ plano, cfg, blocos, hoje, registro, segAtual, sync, curso }
   const prox = naoComecou ? null : proximaSemanaNum(blocos, cfg.semanaAtual);
   const linha = (t) => t.join(" · ");
 
+  // 2.9.3: compacto (anel ao lado da semana e dos temas), para o cartão Hoje aparecer logo na primeira tela
+  const [tSync, corSync] = (sync && ROTULO_SYNC[sync.status]) || ROTULO_SYNC.local;
   return (
-    <header style={{ background: C.noite, padding: "18px 16px 16px", textAlign: "center" }}>
-      <h1 style={{ fontFamily: SERIF, fontSize: 25, fontWeight: 500, margin: 0, lineHeight: 1.15,
-        letterSpacing: "-0.01em", color: C.ink }}>
-        Planejamento de Estudos
-      </h1>
-
-      <div style={{ fontSize: 15, marginTop: 10, color: C.acento, fontWeight: 600, letterSpacing: "0.02em" }}>
-        {naoComecou ? `${nomeDoCurso(curso)} começa na semana de ${fmt(cfg.semanaBaseSeg)}` : `Semana ${cfg.semanaAtual}`}
+    <header style={{ background: C.noite, padding: "calc(12px + env(safe-area-inset-top)) 16px 12px" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+        <h1 style={{ fontFamily: SERIF, fontSize: 19, fontWeight: 500, margin: 0, lineHeight: 1.2, letterSpacing: "-0.01em", color: C.ink }}>
+          Planejamento de Estudos
+        </h1>
+        {sync && <span style={{ fontSize: 11.5, color: corSync, display: "flex", alignItems: "center", gap: 5, flexShrink: 0 }}>
+          <span style={{ width: 6, height: 6, borderRadius: 3, background: corSync, display: "inline-block" }} />{tSync}</span>}
       </div>
-      <div style={{ fontSize: 11.5, color: C.ink2, marginTop: 3 }}>{rotuloSemana(segAtual)}</div>
-      {sync && (() => { const [t, cor] = ROTULO_SYNC[sync.status] || ROTULO_SYNC.local; return (
-        <div style={{ fontSize: 10.5, color: cor, marginTop: 5, display: "flex", alignItems: "center", justifyContent: "center", gap: 5 }}>
-          <span style={{ width: 6, height: 6, borderRadius: 3, background: cor, display: "inline-block" }} />{t}
-        </div>); })()}
-
-      <div style={{ marginTop: 14 }}>
-        <Anel pct={pct} rotulo={`${feitos}/${total}`} />
-      </div>
-
-      <div style={{ marginTop: 14, borderTop: `1px solid ${C.line}`, paddingTop: 12 }}>
-        {naoComecou && <div style={{ fontSize: 10, color: C.ink2, letterSpacing: "0.06em", textTransform: "uppercase", marginBottom: 3 }}>
-          Semana {cfg.semanaAtual}</div>}
-        <div style={{ fontSize: 13.5, lineHeight: 1.4 }}>{linha(temasDaSemana(blocos, cfg.semanaAtual))}</div>
-        {prox && (
-          <div style={{ fontSize: 12, color: C.ink2, marginTop: 7, lineHeight: 1.4 }}>
-            <span style={{ letterSpacing: "0.06em", textTransform: "uppercase", fontSize: 10 }}>Próxima · semana {prox}</span>
-            <br />{linha(temasDaSemana(blocos, prox))}
+      <div style={{ display: "flex", alignItems: "center", gap: 14, marginTop: 10 }}>
+        <div style={{ flexShrink: 0 }}><Anel pct={pct} tamanho={76} traco={6} rotulo={`${feitos}/${total}`} /></div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 15, color: C.acento, fontWeight: 600, letterSpacing: "0.02em" }}>
+            {naoComecou ? `${nomeDoCurso(curso)} começa na semana de ${fmt(cfg.semanaBaseSeg)}` : `Semana ${cfg.semanaAtual}`}
+            <span style={{ fontSize: 12, color: C.ink2, fontWeight: 400, letterSpacing: 0 }}> · {rotuloSemana(segAtual)}</span>
           </div>
-        )}
+          <div style={{ fontSize: 13.5, lineHeight: 1.35, marginTop: 4 }}>
+            {naoComecou && <span style={{ color: C.ink2 }}>Semana {cfg.semanaAtual}: </span>}{linha(temasDaSemana(blocos, cfg.semanaAtual))}</div>
+          {prox && <div style={{ fontSize: 12, color: C.ink2, marginTop: 4, lineHeight: 1.35 }}>Próxima (semana {prox}): {linha(temasDaSemana(blocos, prox))}</div>}
+        </div>
       </div>
-
-      <div style={{ display: "flex", gap: 1, marginTop: 14, background: C.line }}>
+      <div style={{ display: "flex", gap: 1, marginTop: 12, background: C.line, textAlign: "center" }}>
         <Caixa valor={diffDays(hoje, cfg.dataProva)} rot="dias até a prova" />
         <Caixa valor={plano.aulas.length} rot="aulas restantes" />
         <Caixa valor={plano.atrasadas} rot="revisões vencidas" />
@@ -2801,7 +2803,7 @@ function Cabecalho({ plano, cfg, blocos, hoje, registro, segAtual, sync, curso }
 function Caixa({ valor, rot }) {
   return (<div style={{ flex: 1, background: C.noite, padding: "9px 2px 8px" }}>
     <div style={{ fontFamily: SERIF, fontSize: 20, lineHeight: 1 }}>{valor}</div>
-    <div style={{ fontSize: 10, color: C.ink2, marginTop: 4, lineHeight: 1.2 }}>{rot}</div>
+    <div style={{ fontSize: 11.5, color: C.ink2, marginTop: 4, lineHeight: 1.2 }}>{rot}</div>
   </div>);
 }
 
@@ -2991,8 +2993,8 @@ function CartaoHoje({ dia, concluir, partes = null, cfg, anki, irParaEscala, fla
     <div style={{ background: C.surface, borderRadius: 12, padding: "12px 12px 6px", marginTop: 14, border: `1px solid ${C.line}` }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
         <span style={{ fontFamily: SERIF, fontSize: 16 }}>Hoje · {nomeDia(dia.data)}, {fmtCurto(dia.data)}</span>
-        <button onClick={irParaEscala} style={{ border: "none", background: "none", padding: 0, cursor: "pointer",
-          color: C.acento, fontSize: 12, fontFamily: SANS }}>escala</button>
+        <button onClick={irParaEscala} style={{ border: "none", background: "none", cursor: "pointer",
+          color: C.acento, fontSize: 12.5, fontFamily: SANS, ...LINK_TOQUE }}>escala</button>
       </div>
       <div style={{ fontSize: 12, color: C.ink2, marginTop: 4, lineHeight: 1.45 }}>
         {TIPO_DIA[dia.tipo] || "Dia comum"}{dia.bloco ? ` · ${dia.bloco.nome}` : ""}{dia.roteiro ? ` · tempo pelo roteiro: ${dia.roteiro}` : ""}
@@ -3105,11 +3107,11 @@ function FormQuestoes({ inicial, salvar, cancelar }) {
   const campo = { ...CAMPO, padding: "7px 8px", fontSize: 14 };
   return (
     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1.3fr", gap: 6, margin: "8px 0 10px" }}>
-      <label style={{ fontSize: 11, color: C.ink2 }}>Feitas<input aria-label="Questões feitas" inputMode="numeric" style={campo}
+      <label style={{ fontSize: 12, color: C.ink2 }}>Feitas<input aria-label="Questões feitas" inputMode="numeric" style={campo}
         value={feitas} onChange={(e) => setFeitas(e.target.value.replace(/\D/g, ""))} /></label>
-      <label style={{ fontSize: 11, color: C.ink2 }}>Acertos<input aria-label="Acertos" inputMode="numeric" style={campo}
+      <label style={{ fontSize: 12, color: C.ink2 }}>Acertos<input aria-label="Acertos" inputMode="numeric" style={campo}
         value={acertos} onChange={(e) => setAcertos(e.target.value.replace(/\D/g, ""))} /></label>
-      <label style={{ fontSize: 11, color: C.ink2 }}>Banca<select aria-label="Banca" style={campo} value={banca} onChange={(e) => setBanca(e.target.value)}>
+      <label style={{ fontSize: 12, color: C.ink2 }}>Banca<select aria-label="Banca" style={campo} value={banca} onChange={(e) => setBanca(e.target.value)}>
         {BANCAS.map((b) => <option key={b} value={b}>{b || "não informar"}</option>)}</select></label>
       <div style={{ gridColumn: "1 / -1", display: "flex", gap: 7, alignItems: "center" }}>
         <button disabled={!valido} style={{ ...BOTAO, padding: "7px 12px", fontSize: 12.5, opacity: valido ? 1 : 0.5 }}
@@ -3187,8 +3189,8 @@ function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, partes = n
           {sem.flashDesc ? `, já descontados ~${fmtMin(sem.flash)} por dia de estudo para os flashcards fora das revisões (média prevista, revista a cada semana)` : ""}
           {sem.provisoria ? "; parte estimada até a escala do mês" : ""}.</div>)}
       {deHoje && itens.length > 0 && <div style={{ ...nota(-2), marginBottom: 4 }}>Restante da meta, com o dia sugerido para cada item:</div>}
-      {abrirManter && <button onClick={abrirManter} style={{ border: "none", background: "none", padding: 0, margin: "-3px 0 6px",
-        cursor: "pointer", color: C.acento, fontSize: 12.5, fontFamily: SANS }}>
+      {abrirManter && <button onClick={abrirManter} style={{ border: "none", background: "none", padding: "11px 0", margin: "-14px 0 -5px",
+        cursor: "pointer", color: C.acento, fontSize: 12.5, fontFamily: SANS, display: "block", textAlign: "left" }}>
         {(() => { const n = (sem ? sem.itens : []).filter((i) => i.fixado).length;
           return n ? `${n} ${n > 1 ? "assuntos mantidos" : "assunto mantido"} nesta semana · alterar` : "Manter assuntos específicos nesta semana"; })()}
       </button>}
@@ -3198,10 +3200,10 @@ function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, partes = n
         <div key={t} style={{ marginBottom: 14 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", margin: "10px 0 7px" }}>
             <span style={{ fontSize: 11.5, color: cor, textTransform: "uppercase", letterSpacing: "0.04em" }}>{t}</span>
-            <span style={{ fontSize: 11, color: C.ink2 }}>
+            <span style={{ fontSize: 12, color: C.ink2 }}>
               {t === "Aulas bônus" && !trocaAberta && s.bonusPerguntado && (
                 <button onClick={() => setTrocaAberta(true)} style={{ border: "none", background: "none", color: C.star,
-                  fontSize: 11, marginRight: 10, cursor: "pointer", padding: 0, textDecoration: "underline" }}>trocar</button>)}
+                  fontSize: 12, marginRight: 10, cursor: "pointer", padding: 0, textDecoration: "underline" }}>trocar</button>)}
               {t === "Revisões · flashcards" && ehAndroid() && (
                 <a href={ABRIR_ANKIDROID} style={{ color: C.rev, marginRight: 10, textDecoration: "none" }}>Abrir AnkiDroid</a>)}
               {l.length} · {l.reduce((a, i) => a + i.peso, 0)} pts
@@ -3240,7 +3242,7 @@ function Concluido({ p, desfazer, peloAnki, idQ, questoes = {}, registrarQuestoe
         <span style={{ fontSize: 13, color: C.ink2, lineHeight: 1.4, textDecoration: "line-through", flex: 1 }}>
           {p.tema} <span style={{ color: C.ink2 }}>· {p.peso} pts</span>
         </span>
-        {peloAnki && <span style={{ fontSize: 10.5, color: C.card, whiteSpace: "nowrap" }}>pelo Anki</span>}
+        {peloAnki && <span style={{ fontSize: 11.5, color: C.card, whiteSpace: "nowrap" }}>pelo Anki</span>}
         {comQuestoes && !form && (
           <button onClick={() => setForm(true)} style={{ border: "none", background: "none", padding: 0, cursor: "pointer",
             fontSize: 11.5, fontFamily: SANS, whiteSpace: "nowrap", color: reg ? C.ok : C.card }}>
@@ -3283,6 +3285,20 @@ function LinhaAnki({ item, cfg, anki }) {
   );
 }
 
+// botão de marcar com área de toque de 44 × 44 px (2.9.3); o desenho continua do tamanho de antes e a margem negativa
+// mantém o lugar dele na linha
+function BotaoMarcar({ onClick, rotulo, cor, tam = 24, raio = 6, topo = 0, fonte = 13.5 }) {
+  const folga = (44 - tam) / 2;
+  return (
+    <button onClick={onClick} aria-label={rotulo} style={{ width: 44, height: 44, margin: `${topo - folga}px ${-folga}px ${-folga}px`, padding: 0,
+      border: "none", background: "transparent", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+      <span style={{ width: tam, height: tam, boxSizing: "border-box", border: `1.5px solid ${cor}`, borderRadius: raio, color: cor, fontSize: fonte,
+        lineHeight: 1, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: SANS }}>✓</span>
+    </button>);
+}
+// texto que funciona como botão (ex.: "concluir tudo"), com área de toque mais alta sem mudar o desenho
+const LINK_TOQUE = { padding: "12px 8px", margin: "-12px -8px", position: "relative" };
+
 function Item({ item, concluir, partes = null, cfg, anki }) {
   const cor = item.tipo === "bonus" ? (item.baixa ? C.ink3 : C.star)
     : item.tipo === "questoes" ? C.card : item.tipo === "revisao" ? C.rev : areaColor(item.area);
@@ -3292,11 +3308,10 @@ function Item({ item, concluir, partes = null, cfg, anki }) {
     <div style={{ background: C.surface, borderLeft: `3px solid ${item.adiado > 0 ? C.amber : cor}`, borderRadius: 10,
       marginBottom: 7, padding: "11px 12px", display: "flex", gap: 11, alignItems: "flex-start" }}>
       {/* parte que não é a última: o ✓ guarda só esta parte; "concluir tudo" fecha o item */}
-      <button onClick={() => (soParte ? partes.concluir(item) : concluir(item))} aria-label={soParte ? `Concluir parte ${item.parte} de ${item.partes}` : "Concluir"} style={{
-        width: 23, height: 23, flexShrink: 0, marginTop: 1, cursor: "pointer", border: `1.5px solid ${cor}`,
-        background: "transparent", borderRadius: 6, color: cor, fontSize: 13.5, lineHeight: 1, padding: 0 }}>✓</button>
+      <BotaoMarcar onClick={() => (soParte ? partes.concluir(item) : concluir(item))} rotulo={soParte ? `Concluir parte ${item.parte} de ${item.partes}` : "Concluir"}
+        cor={cor} tam={24} topo={0} />
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 11, color: cor, fontWeight: 600, marginBottom: 2 }}>
+        <div style={{ fontSize: 12, color: cor, fontWeight: 600, marginBottom: 2 }}>
           Semana {item.semana} · {item.rotulo}
           {item.atraso > 0 && <span style={{ color: C.amber }}> · {item.atraso}d de atraso</span>}
           {item.atrasada && <span style={{ color: C.amber }}> · aula atrasada</span>}
@@ -3313,7 +3328,7 @@ function Item({ item, concluir, partes = null, cfg, anki }) {
           {item.tipo === "revisao" && item.questoes > 0 && ` · ${item.questoes} questões de apoio`}
           {item.adiado > 0 && <span style={{ color: item.adiado >= 3 ? C.red : C.amber }}> · adiada {item.adiado}×</span>}
         </div>
-        {soParte && <button style={{ ...link, marginTop: 4 }} onClick={() => concluir(item)}>concluir tudo</button>}
+        {soParte && <div style={{ marginTop: 4 }}><button style={{ ...link, ...LINK_TOQUE }} onClick={() => concluir(item)}>concluir tudo</button></div>}
         {item.tipo === "revisao" && cfg && anki && <LinhaAnki item={item} cfg={cfg} anki={anki} />}
       </div>
     </div>
@@ -3340,6 +3355,10 @@ function Grafico({ registro, segAtual, plano }) {
   const max = Math.max(...dados.map((d) => d.total), 1);
   const L = 15, H = 92, G = 5;
   const W = dados.length * (L + G);
+  // o desenho encolhe para caber em ~380 px: a fonte cresce na mesma proporção (≥ 10 px na tela) e os rótulos ficam
+  // a cada "passo" semanas para não se encavalarem (2.9.3; antes, 7 unidades viravam 3-4 px num ano inteiro)
+  const fsRot = Math.max(7, (10 * (W + 14)) / 380), passoRot = Math.max(1, Math.ceil((fsRot * 1.25) / (L + G)));
+  const altRot = 14 + fsRot * 2.6;
   const totFeitos = dados.filter((d) => !d.previsto).reduce((a, d) => a + d.feitos, 0);
   const totFalta = dados.filter((d) => d.fechada).reduce((a, d) => a + d.total - d.feitos, 0);
   const totPend = dados.filter((d) => !d.previsto && !d.fechada).reduce((a, d) => a + d.total - d.feitos, 0);
@@ -3351,7 +3370,7 @@ function Grafico({ registro, segAtual, plano }) {
         <span style={{ fontSize: 13, fontWeight: 600 }}>Pontos por semana</span>
         <span style={{ fontSize: 11.5, color: C.ink2 }}>início de cada semana</span>
       </div>
-      <svg width="100%" viewBox={`-14 0 ${W + 14} ${H + 34}`} style={{ display: "block" }}>
+      <svg width="100%" viewBox={`-14 0 ${W + 14} ${H + altRot}`} style={{ display: "block" }}>
         {dados.map((d, i) => {
           const x = i * (L + G), hT = (d.total / max) * H, hF = (d.feitos / max) * H;
           return (<g key={d.k}>
@@ -3361,18 +3380,18 @@ function Grafico({ registro, segAtual, plano }) {
             <rect x={x + 0.5} y={H - hT + 0.5} width={L - 1} height={Math.max(0, hT - 1)} fill="none" stroke={C.contorno}
               strokeWidth="1" strokeDasharray={d.previsto && d.fator < 1 ? "2 2" : "0"} />
             {d.atual && <rect x={x} y={H + 3} width={L} height={2} fill={C.acento} />}
-            <text x={x + L / 2} y={H + 12} textAnchor="end" fontSize="7" fontFamily={SANS}
+            {(i % passoRot === 0 || d.atual) && <text x={x + L / 2} y={H + 12} textAnchor="end" fontSize={fsRot} fontFamily={SANS}
               fill={d.atual ? C.acento : C.ink2} fontWeight={d.atual ? 600 : 400}
-              transform={`rotate(-60 ${x + L / 2} ${H + 12})`}>{fmtCurto(d.k)}</text>
+              transform={`rotate(-60 ${x + L / 2} ${H + 12})`}>{fmtCurto(d.k)}</text>}
           </g>);
         })}
       </svg>
-      <div style={{ display: "flex", gap: 14, marginTop: 9, fontSize: 11, color: C.ink2, flexWrap: "wrap" }}>
+      <div style={{ display: "flex", gap: 14, marginTop: 9, fontSize: 12, color: C.ink2, flexWrap: "wrap" }}>
         <Leg cor={C.cumprido} t={`${totFeitos} cumpridos`} />
         <Leg cor={C.falta} t={`${totFalta} não cumpridos`} />
         <Leg contorno t={`${totPend} em aberto · ${totPrev} previstos`} />
       </div>
-      <div style={{ fontSize: 11, color: C.ink2, marginTop: 7, lineHeight: 1.45 }}>
+      <div style={{ fontSize: 12, color: C.ink2, marginTop: 7, lineHeight: 1.45 }}>
         Verde é o cumprido; vermelho, o que ficou por fazer em semanas já fechadas; a parte só com contorno ainda está por fazer.
         Contorno tracejado marca carga reduzida.
       </div>
@@ -3405,7 +3424,7 @@ function CalendarioEscala({ cfg, escala, hoje, marcarDia, confirmarMes, irParaDa
   const lancada = mesConfirmado(escala, primeiro);
   const mudar = (k) => { const d = new Date(a, m - 1 + k, 1); setMes(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`); };
   const total = dias.reduce((s, d) => s + d.cap, 0);
-  const seta = { ...BOTAO2, padding: "4px 12px", fontSize: 15, lineHeight: 1 };
+  const seta = { ...BOTAO2, padding: "4px 12px", fontSize: 17, lineHeight: 1, minWidth: 44, minHeight: 44 };
   return (
     <div style={{ ...CARTAO, padding: 12 }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
@@ -3419,7 +3438,7 @@ function CalendarioEscala({ cfg, escala, hoje, marcarDia, confirmarMes, irParaDa
         {" · "}{fmtMin(total)} no mês
       </div>
       <div role="grid" aria-label="Escala do mês" style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 3, marginTop: 10 }}>
-        {DIA_SEM.map((d) => <div key={d} style={{ fontSize: 10.5, color: C.ink2, textAlign: "center", paddingBottom: 2 }}>{d}</div>)}
+        {DIA_SEM.map((d) => <div key={d} style={{ fontSize: 11.5, color: C.ink2, textAlign: "center", paddingBottom: 2 }}>{d}</div>)}
         {Array.from({ length: vazio }, (_, i) => <div key={"v" + i} />)}
         {dias.map((d) => {
           const k = SEQUENCIA_MARCAS.indexOf(d.marca || ""), prox = SEQUENCIA_MARCAS[(k + 1) % SEQUENCIA_MARCAS.length];
@@ -3430,9 +3449,9 @@ function CalendarioEscala({ cfg, escala, hoje, marcarDia, confirmarMes, irParaDa
               style={{ background: d.data === hoje ? C.acentoSuave : C.noite, border: `1px solid ${cor}`, borderRadius: 6,
                 padding: "4px 0 3px", cursor: "pointer", color: C.ink, fontFamily: SANS, minHeight: 50 }}>
               <div style={{ fontSize: 12.5, fontWeight: d.data === hoje ? 700 : 500 }}>{Number(d.data.slice(8))}</div>
-              <div style={{ fontSize: 10, color: COR_MARCA[d.marca] || (d.tipo === "pos" ? C.card : C.ink3), fontWeight: 600, minHeight: 12 }}>
+              <div style={{ fontSize: 11, color: COR_MARCA[d.marca] || (d.tipo === "pos" ? C.card : C.ink3), fontWeight: 600, minHeight: 12 }}>
                 {d.marca ? SIGLA_MARCA[d.marca] : d.tipo === "pos" ? "pós" : ""}</div>
-              <div style={{ fontSize: 10, color: d.provisorio ? C.amber : C.ink2 }}>{d.cap}</div>
+              <div style={{ fontSize: 11, color: d.provisorio ? C.amber : C.ink2 }}>{d.cap}</div>
             </button>);
         })}
       </div>
@@ -3512,8 +3531,7 @@ function Bonus({ bonus, cfg, setCfg, toggle }) {
       {pend.map((x) => (
         <div key={x.id} style={{ background: C.surface, padding: "10px 12px", marginBottom: 6, borderLeft: `3px solid ${C.star}`,
           display: "flex", gap: 11, alignItems: "flex-start" }}>
-          <button onClick={() => toggle(x.id)} style={{ width: 22, height: 22, flexShrink: 0, marginTop: 2, cursor: "pointer",
-            border: `1.5px solid ${C.star}`, background: "transparent", borderRadius: 4, color: C.star, fontSize: 13, lineHeight: 1, padding: 0 }}>✓</button>
+          <BotaoMarcar onClick={() => toggle(x.id)} rotulo={`Marcar ${x.nome} como feita`} cor={C.star} tam={24} raio={4} topo={1} fonte={13} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 14, lineHeight: 1.35 }}>{x.nome}</div>
             <div style={{ fontSize: 11.5, color: C.ink2, marginTop: 3 }}>
@@ -3527,11 +3545,10 @@ function Bonus({ bonus, cfg, setCfg, toggle }) {
       <SecaoTitulo texto={`Baixa prioridade · ${baixa.length}`} />
       <div style={{ background: C.surface, padding: "11px 12px" }}>
         <button onClick={() => setVerTudo(!verTudo)} style={{ border: "none", background: "none", color: C.acento,
-          fontSize: 13, cursor: "pointer", padding: 0, textDecoration: "underline" }}>{verTudo ? "ocultar" : "mostrar lista"}</button>
+          fontSize: 13, cursor: "pointer", padding: 0, textDecoration: "underline", minHeight: 44, display: "block" }}>{verTudo ? "ocultar" : "mostrar lista"}</button>
         {verTudo && <div style={{ marginTop: 9 }}>{baixa.map((x) => (
           <div key={x.id} style={{ display: "flex", gap: 9, alignItems: "flex-start", marginTop: 7 }}>
-            <button onClick={() => toggle(x.id)} style={{ width: 19, height: 19, flexShrink: 0, marginTop: 2, cursor: "pointer",
-              border: `1.5px solid ${C.line}`, background: "transparent", borderRadius: 3, color: C.ink2, fontSize: 11, lineHeight: 1, padding: 0 }}>✓</button>
+            <BotaoMarcar onClick={() => toggle(x.id)} rotulo={`Marcar ${x.nome} como feita`} cor={C.line} tam={20} raio={3} topo={1} fonte={12} />
             <div style={{ fontSize: 13, color: C.ink2, lineHeight: 1.4 }}>
               {x.nome}<span style={{ color: C.ink3 }}> · S{x.semana}</span>
               {peso(x) === 1 && <span style={{ color: C.star }}> ★</span>}
@@ -3832,7 +3849,7 @@ function PainelAnki({ cfg, setCfg, blocos, lerAnki, ankiMsg, locAnki: loc, setLo
         <div style={{ marginTop: 8 }}>
           {Object.keys(porSemana).sort().map((sem) => (
             <div key={sem} style={{ borderTop: `1px solid ${C.line}`, padding: "7px 0" }}>
-              <div style={{ fontSize: 11, color: C.ink2 }}>Semana {sem}</div>
+              <div style={{ fontSize: 12, color: C.ink2 }}>Semana {sem}</div>
               {porSemana[sem].map((b) => {
                 const decks = mapa[b.id] || [];
                 return (
@@ -3861,7 +3878,7 @@ function PainelAnki({ cfg, setCfg, blocos, lerAnki, ankiMsg, locAnki: loc, setLo
             const livres = loc.baralhos.filter((d) => !usados.has(d));
             return livres.length > 0 && (
               <div style={{ borderTop: `1px solid ${C.line}`, paddingTop: 8, marginTop: 4 }}>
-                <div style={{ fontSize: 11, color: C.ink2 }}>Baralhos sem aula ({livres.length})</div>
+                <div style={{ fontSize: 12, color: C.ink2 }}>Baralhos sem aula ({livres.length})</div>
                 <div style={{ fontSize: 12.5, color: C.amber, lineHeight: 1.6, marginTop: 3 }}>
                   {livres.map((d) => d.split("::").pop()).join(" · ")}
                 </div>
@@ -4007,7 +4024,7 @@ function PainelInternato({ cfg, setCfg }) {
               {p.nome}: {p.util} min no dia comum · {p.plantao} no plantão · {p.pos} no pós · {p.folga} na folga</button>
             {perfilAberto === k && <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6, marginTop: 6 }}>
               {[["util", "Dia comum"], ["plantao", "Plantão"], ["pos", "Pós-plantão"], ["folga", "Folga e fim de semana"], ["plantoesSemana", "Plantões/semana"]].map(([c, r]) => (
-                <label key={c} style={{ fontSize: 11, color: C.ink2 }}>{r}
+                <label key={c} style={{ fontSize: 12, color: C.ink2 }}>{r}
                   <input inputMode="numeric" style={pequeno} value={p[c]} onChange={(e) => {
                     const v = Math.max(0, Number(e.target.value.replace(/\D/g, "")) || 0);
                     salvar({ perfis: { ...(it.perfis || {}), [k]: { ...((it.perfis || {})[k] || {}), [c]: v } } });
@@ -4225,9 +4242,9 @@ function Grupo({ titulo, resumo, children }) {
 }
 const Secao = ({ titulo, resumo, children }) => <Grupo titulo={titulo} resumo={resumo}><div style={CARTAO}>{children}</div></Grupo>;
 const Opcao = ({ marcada, aoMudar, cor = C.acento, children }) => (
-  <label style={{ display: "flex", alignItems: "center", gap: 9, fontSize: 13, cursor: "pointer" }}>
+  <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13, cursor: "pointer", minHeight: 44 }}>
     <input type="checkbox" checked={marcada} onChange={(e) => aoMudar(e.target.checked)}
-      style={{ accentColor: cor, width: 17, height: 17, flexShrink: 0 }} />
+      style={{ accentColor: cor, width: 20, height: 20, flexShrink: 0, margin: 0 }} />
     {children}
   </label>);
 const Faixa = ({ cfg, setCfg, chave, min, max, passo = 1, cor = C.acento, mt }) => (

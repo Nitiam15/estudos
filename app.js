@@ -1617,7 +1617,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 
 "use strict";
 const { useState, useEffect, useMemo, useCallback, useRef } = React;
-const APP_VERSION = "2.9.2";
+const APP_VERSION = "2.9.3";
 /* ============================================================
    PLANEJAMENTO DE ESTUDOS — provas de residência (Unifesp e USP-SP)
    Cronograma padrão: MEDPlanner | MEDCURSO 2026 (Notion); outro curso entra pelo importador
@@ -4200,6 +4200,17 @@ function App() {
     const [curso, setCurso] = useState(null); // curso importado (null = MEDCURSO 2026, do código)
     const [ger, setGer] = useState(0); // geração do estado recebido da sincronização (ver Sync.enviar)
     const [aba, setAba] = useState("semana");
+    // botão + some ao rolar para baixo e volta ao rolar para cima (2.9.3): não fica por cima do texto que se está lendo
+    const [fabOculto, setFabOculto] = useState(false);
+    useEffect(() => {
+        let y0 = window.scrollY;
+        const f = () => { const y = window.scrollY; if (y < 80 || y < y0 - 6)
+            setFabOculto(false);
+        else if (y > y0 + 6)
+            setFabOculto(true); y0 = y; };
+        window.addEventListener("scroll", f, { passive: true });
+        return () => window.removeEventListener("scroll", f);
+    }, []);
     const hoje = useHoje();
     const segAtual = sabado(hoje);
     const sync = useSync();
@@ -4994,11 +5005,13 @@ function App() {
             aba === "dados" && React.createElement(Dados, { estado: atual.current, aplicarEstado: aplicarEstado, setCfg: setCfg, setBlocos: setBlocos, setAdiados: setAdiados, plano: plano, hoje: hoje, sync: sync, lerAnki: lerAnki, ankiMsg: ankiMsg, locAnki: cartoesAtivos ? { ...locAnki, baralhos: baralhosApp } : locAnki, setLocAnki: setLocAnki, trocarCurso: trocarCurso, roteiros: roteiros })),
         estudo && React.createElement(TelaEstudo, { filtro: estudo.filtro, titulo: estudo.titulo, fechar: () => setEstudo(null), editar: (n) => setEditando(n) }),
         editando !== undefined && React.createElement(EditorNota, { key: editando ? editando.id : "nova", nota: editando, fechar: () => setEditando(undefined), sugestoes: sugestoesCartao }),
-        !estudo && editando === undefined && aba !== "dados" && aba !== "mapa" && React.createElement("button", { "aria-label": "Novo flashcard", onClick: () => setEditando(null), style: { position: "fixed", right: 16, bottom: "calc(76px + env(safe-area-inset-bottom))", zIndex: 25, width: 52, height: 52, borderRadius: 26, border: "none", cursor: "pointer",
-                background: C.acento, color: C.noite, fontSize: 30, lineHeight: 1, fontFamily: SANS, boxShadow: "0 4px 14px rgba(0,0,0,0.32)" } }, "+"),
+        !estudo && editando === undefined && aba !== "dados" && aba !== "mapa" && React.createElement("button", { "aria-label": "Novo flashcard", onClick: () => setEditando(null), tabIndex: fabOculto ? -1 : 0, "aria-hidden": fabOculto || undefined, style: { position: "fixed", right: 16, bottom: "calc(76px + env(safe-area-inset-bottom))", zIndex: 25, width: 52, height: 52, borderRadius: 26, border: "none", cursor: "pointer",
+                background: C.acento, color: C.noite, fontSize: 30, lineHeight: 1, fontFamily: SANS, boxShadow: "0 4px 14px rgba(0,0,0,0.32)",
+                transition: "transform .2s, opacity .2s", transform: fabOculto ? "translateY(90px)" : "none", opacity: fabOculto ? 0 : 1,
+                pointerEvents: fabOculto ? "none" : "auto" } }, "+"),
         React.createElement("nav", { style: { position: "fixed", bottom: 0, left: 0, right: 0, display: "flex", background: C.surface, borderTop: `1px solid ${C.line}`, zIndex: 20,
                 paddingBottom: "env(safe-area-inset-bottom)" } }, abas.map(([k, l]) => (React.createElement("button", { key: k, onClick: () => { setAba(k); window.scrollTo(0, 0); }, "aria-current": aba === k ? "page" : undefined, style: {
-                flex: 1, minHeight: 58, padding: "7px 2px 8px", border: "none", background: "none", fontFamily: SANS, fontSize: 11,
+                flex: 1, minHeight: 58, padding: "7px 2px 8px", border: "none", background: "none", fontFamily: SANS, fontSize: 12,
                 cursor: "pointer", color: aba === k ? C.acento : C.ink2, fontWeight: aba === k ? 650 : 450, display: "flex", flexDirection: "column",
                 alignItems: "center", justifyContent: "center", gap: 3,
                 borderTop: aba === k ? `2px solid ${C.acento}` : "2px solid transparent", marginTop: -1
@@ -5049,7 +5062,7 @@ function Anel({ pct, tamanho = 84, traco = 7, rotulo }) {
         React.createElement("circle", { cx: tamanho / 2, cy: tamanho / 2, r: r, fill: "none", stroke: C.line, strokeWidth: traco }),
         React.createElement("circle", { cx: tamanho / 2, cy: tamanho / 2, r: r, fill: "none", stroke: corDoProgresso(pct), strokeWidth: traco, strokeDasharray: `${circ * pct} ${circ}`, strokeLinecap: "round", transform: `rotate(-90 ${tamanho / 2} ${tamanho / 2})` }),
         React.createElement("text", { x: "50%", y: "47%", textAnchor: "middle", dy: "0.1em", fill: C.ink, fontSize: "21", fontFamily: SERIF }, rotulo),
-        React.createElement("text", { x: "50%", y: "68%", textAnchor: "middle", fill: C.ink2, fontSize: "9.5", fontFamily: SANS, letterSpacing: "0.08em" }, "PONTOS")));
+        React.createElement("text", { x: "50%", y: "68%", textAnchor: "middle", fill: C.ink2, fontSize: "10.5", fontFamily: SANS, letterSpacing: "0.08em" }, "PONTOS")));
 }
 function temasDaSemana(blocos, n) {
     return blocos.filter((b) => Number(b.semana) === n).map((b) => b.tema);
@@ -5072,31 +5085,35 @@ function Cabecalho({ plano, cfg, blocos, hoje, registro, segAtual, sync, curso }
     const naoComecou = !!cfg.semanaBaseSeg && cfg.semanaBaseSeg > segAtual;
     const prox = naoComecou ? null : proximaSemanaNum(blocos, cfg.semanaAtual);
     const linha = (t) => t.join(" · ");
-    return (React.createElement("header", { style: { background: C.noite, padding: "18px 16px 16px", textAlign: "center" } },
-        React.createElement("h1", { style: { fontFamily: SERIF, fontSize: 25, fontWeight: 500, margin: 0, lineHeight: 1.15,
-                letterSpacing: "-0.01em", color: C.ink } }, "Planejamento de Estudos"),
-        React.createElement("div", { style: { fontSize: 15, marginTop: 10, color: C.acento, fontWeight: 600, letterSpacing: "0.02em" } }, naoComecou ? `${nomeDoCurso(curso)} começa na semana de ${fmt(cfg.semanaBaseSeg)}` : `Semana ${cfg.semanaAtual}`),
-        React.createElement("div", { style: { fontSize: 11.5, color: C.ink2, marginTop: 3 } }, rotuloSemana(segAtual)),
-        sync && (() => {
-            const [t, cor] = ROTULO_SYNC[sync.status] || ROTULO_SYNC.local;
-            return (React.createElement("div", { style: { fontSize: 10.5, color: cor, marginTop: 5, display: "flex", alignItems: "center", justifyContent: "center", gap: 5 } },
-                React.createElement("span", { style: { width: 6, height: 6, borderRadius: 3, background: cor, display: "inline-block" } }),
-                t));
-        })(),
-        React.createElement("div", { style: { marginTop: 14 } },
-            React.createElement(Anel, { pct: pct, rotulo: `${feitos}/${total}` })),
-        React.createElement("div", { style: { marginTop: 14, borderTop: `1px solid ${C.line}`, paddingTop: 12 } },
-            naoComecou && React.createElement("div", { style: { fontSize: 10, color: C.ink2, letterSpacing: "0.06em", textTransform: "uppercase", marginBottom: 3 } },
-                "Semana ",
-                cfg.semanaAtual),
-            React.createElement("div", { style: { fontSize: 13.5, lineHeight: 1.4 } }, linha(temasDaSemana(blocos, cfg.semanaAtual))),
-            prox && (React.createElement("div", { style: { fontSize: 12, color: C.ink2, marginTop: 7, lineHeight: 1.4 } },
-                React.createElement("span", { style: { letterSpacing: "0.06em", textTransform: "uppercase", fontSize: 10 } },
-                    "Pr\u00F3xima \u00B7 semana ",
-                    prox),
-                React.createElement("br", null),
-                linha(temasDaSemana(blocos, prox))))),
-        React.createElement("div", { style: { display: "flex", gap: 1, marginTop: 14, background: C.line } },
+    // 2.9.3: compacto (anel ao lado da semana e dos temas), para o cartão Hoje aparecer logo na primeira tela
+    const [tSync, corSync] = (sync && ROTULO_SYNC[sync.status]) || ROTULO_SYNC.local;
+    return (React.createElement("header", { style: { background: C.noite, padding: "calc(12px + env(safe-area-inset-top)) 16px 12px" } },
+        React.createElement("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 } },
+            React.createElement("h1", { style: { fontFamily: SERIF, fontSize: 19, fontWeight: 500, margin: 0, lineHeight: 1.2, letterSpacing: "-0.01em", color: C.ink } }, "Planejamento de Estudos"),
+            sync && React.createElement("span", { style: { fontSize: 11.5, color: corSync, display: "flex", alignItems: "center", gap: 5, flexShrink: 0 } },
+                React.createElement("span", { style: { width: 6, height: 6, borderRadius: 3, background: corSync, display: "inline-block" } }),
+                tSync)),
+        React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 14, marginTop: 10 } },
+            React.createElement("div", { style: { flexShrink: 0 } },
+                React.createElement(Anel, { pct: pct, tamanho: 76, traco: 6, rotulo: `${feitos}/${total}` })),
+            React.createElement("div", { style: { flex: 1, minWidth: 0 } },
+                React.createElement("div", { style: { fontSize: 15, color: C.acento, fontWeight: 600, letterSpacing: "0.02em" } },
+                    naoComecou ? `${nomeDoCurso(curso)} começa na semana de ${fmt(cfg.semanaBaseSeg)}` : `Semana ${cfg.semanaAtual}`,
+                    React.createElement("span", { style: { fontSize: 12, color: C.ink2, fontWeight: 400, letterSpacing: 0 } },
+                        " \u00B7 ",
+                        rotuloSemana(segAtual))),
+                React.createElement("div", { style: { fontSize: 13.5, lineHeight: 1.35, marginTop: 4 } },
+                    naoComecou && React.createElement("span", { style: { color: C.ink2 } },
+                        "Semana ",
+                        cfg.semanaAtual,
+                        ": "),
+                    linha(temasDaSemana(blocos, cfg.semanaAtual))),
+                prox && React.createElement("div", { style: { fontSize: 12, color: C.ink2, marginTop: 4, lineHeight: 1.35 } },
+                    "Pr\u00F3xima (semana ",
+                    prox,
+                    "): ",
+                    linha(temasDaSemana(blocos, prox))))),
+        React.createElement("div", { style: { display: "flex", gap: 1, marginTop: 12, background: C.line, textAlign: "center" } },
             React.createElement(Caixa, { valor: diffDays(hoje, cfg.dataProva), rot: "dias at\u00E9 a prova" }),
             React.createElement(Caixa, { valor: plano.aulas.length, rot: "aulas restantes" }),
             React.createElement(Caixa, { valor: plano.atrasadas, rot: "revis\u00F5es vencidas" }))));
@@ -5104,7 +5121,7 @@ function Cabecalho({ plano, cfg, blocos, hoje, registro, segAtual, sync, curso }
 function Caixa({ valor, rot }) {
     return (React.createElement("div", { style: { flex: 1, background: C.noite, padding: "9px 2px 8px" } },
         React.createElement("div", { style: { fontFamily: SERIF, fontSize: 20, lineHeight: 1 } }, valor),
-        React.createElement("div", { style: { fontSize: 10, color: C.ink2, marginTop: 4, lineHeight: 1.2 } }, rot)));
+        React.createElement("div", { style: { fontSize: 11.5, color: C.ink2, marginTop: 4, lineHeight: 1.2 } }, rot)));
 }
 /* ---------- leitura do Anki com um toque (aba Semana) ---------- */
 // pasta/AnkiConnect: lê na hora · arquivo: abre o seletor para escolher a exportação
@@ -5254,8 +5271,8 @@ function CartaoHoje({ dia, concluir, partes = null, cfg, anki, irParaEscala, fla
                 nomeDia(dia.data),
                 ", ",
                 fmtCurto(dia.data)),
-            React.createElement("button", { onClick: irParaEscala, style: { border: "none", background: "none", padding: 0, cursor: "pointer",
-                    color: C.acento, fontSize: 12, fontFamily: SANS } }, "escala")),
+            React.createElement("button", { onClick: irParaEscala, style: { border: "none", background: "none", cursor: "pointer",
+                    color: C.acento, fontSize: 12.5, fontFamily: SANS, ...LINK_TOQUE } }, "escala")),
         React.createElement("div", { style: { fontSize: 12, color: C.ink2, marginTop: 4, lineHeight: 1.45 } },
             TIPO_DIA[dia.tipo] || "Dia comum",
             dia.bloco ? ` · ${dia.bloco.nome}` : "",
@@ -5429,13 +5446,13 @@ function FormQuestoes({ inicial, salvar, cancelar }) {
     const valido = feitas !== "" && acertos !== "" && Number.isInteger(nF) && Number.isInteger(nA) && nF > 0 && nA >= 0 && nA <= nF;
     const campo = { ...CAMPO, padding: "7px 8px", fontSize: 14 };
     return (React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr 1.3fr", gap: 6, margin: "8px 0 10px" } },
-        React.createElement("label", { style: { fontSize: 11, color: C.ink2 } },
+        React.createElement("label", { style: { fontSize: 12, color: C.ink2 } },
             "Feitas",
             React.createElement("input", { "aria-label": "Quest\u00F5es feitas", inputMode: "numeric", style: campo, value: feitas, onChange: (e) => setFeitas(e.target.value.replace(/\D/g, "")) })),
-        React.createElement("label", { style: { fontSize: 11, color: C.ink2 } },
+        React.createElement("label", { style: { fontSize: 12, color: C.ink2 } },
             "Acertos",
             React.createElement("input", { "aria-label": "Acertos", inputMode: "numeric", style: campo, value: acertos, onChange: (e) => setAcertos(e.target.value.replace(/\D/g, "")) })),
-        React.createElement("label", { style: { fontSize: 11, color: C.ink2 } },
+        React.createElement("label", { style: { fontSize: 12, color: C.ink2 } },
             "Banca",
             React.createElement("select", { "aria-label": "Banca", style: campo, value: banca, onChange: (e) => setBanca(e.target.value) }, BANCAS.map((b) => React.createElement("option", { key: b, value: b }, b || "não informar")))),
         React.createElement("div", { style: { gridColumn: "1 / -1", display: "flex", gap: 7, alignItems: "center" } },
@@ -5526,8 +5543,8 @@ function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, partes = n
             sem.provisoria ? "; parte estimada até a escala do mês" : "",
             ".")),
         deHoje && itens.length > 0 && React.createElement("div", { style: { ...nota(-2), marginBottom: 4 } }, "Restante da meta, com o dia sugerido para cada item:"),
-        abrirManter && React.createElement("button", { onClick: abrirManter, style: { border: "none", background: "none", padding: 0, margin: "-3px 0 6px",
-                cursor: "pointer", color: C.acento, fontSize: 12.5, fontFamily: SANS } }, (() => {
+        abrirManter && React.createElement("button", { onClick: abrirManter, style: { border: "none", background: "none", padding: "11px 0", margin: "-14px 0 -5px",
+                cursor: "pointer", color: C.acento, fontSize: 12.5, fontFamily: SANS, display: "block", textAlign: "left" } }, (() => {
             const n = (sem ? sem.itens : []).filter((i) => i.fixado).length;
             return n ? `${n} ${n > 1 ? "assuntos mantidos" : "assunto mantido"} nesta semana · alterar` : "Manter assuntos específicos nesta semana";
         })()),
@@ -5536,9 +5553,9 @@ function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, partes = n
         grupos.map(([t, l, cor]) => l.length > 0 && (React.createElement("div", { key: t, style: { marginBottom: 14 } },
             React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "baseline", margin: "10px 0 7px" } },
                 React.createElement("span", { style: { fontSize: 11.5, color: cor, textTransform: "uppercase", letterSpacing: "0.04em" } }, t),
-                React.createElement("span", { style: { fontSize: 11, color: C.ink2 } },
+                React.createElement("span", { style: { fontSize: 12, color: C.ink2 } },
                     t === "Aulas bônus" && !trocaAberta && s.bonusPerguntado && (React.createElement("button", { onClick: () => setTrocaAberta(true), style: { border: "none", background: "none", color: C.star,
-                            fontSize: 11, marginRight: 10, cursor: "pointer", padding: 0, textDecoration: "underline" } }, "trocar")),
+                            fontSize: 12, marginRight: 10, cursor: "pointer", padding: 0, textDecoration: "underline" } }, "trocar")),
                     t === "Revisões · flashcards" && ehAndroid() && (React.createElement("a", { href: ABRIR_ANKIDROID, style: { color: C.rev, marginRight: 10, textDecoration: "none" } }, "Abrir AnkiDroid")),
                     l.length,
                     " \u00B7 ",
@@ -5571,7 +5588,7 @@ function Concluido({ p, desfazer, peloAnki, idQ, questoes = {}, registrarQuestoe
                     "\u00B7 ",
                     p.peso,
                     " pts")),
-            peloAnki && React.createElement("span", { style: { fontSize: 10.5, color: C.card, whiteSpace: "nowrap" } }, "pelo Anki"),
+            peloAnki && React.createElement("span", { style: { fontSize: 11.5, color: C.card, whiteSpace: "nowrap" } }, "pelo Anki"),
             comQuestoes && !form && (React.createElement("button", { onClick: () => setForm(true), style: { border: "none", background: "none", padding: 0, cursor: "pointer",
                     fontSize: 11.5, fontFamily: SANS, whiteSpace: "nowrap", color: reg ? C.ok : C.card } }, reg ? `${reg.acertos}/${reg.feitas} · ${pctAcerto(reg)}%` : "acertos"))),
         form && React.createElement("div", { style: { marginLeft: 31 } },
@@ -5612,6 +5629,17 @@ function LinhaAnki({ item, cfg, anki }) {
             " \u00B7 lido ",
             horaCurta(st.em))));
 }
+// botão de marcar com área de toque de 44 × 44 px (2.9.3); o desenho continua do tamanho de antes e a margem negativa
+// mantém o lugar dele na linha
+function BotaoMarcar({ onClick, rotulo, cor, tam = 24, raio = 6, topo = 0, fonte = 13.5 }) {
+    const folga = (44 - tam) / 2;
+    return (React.createElement("button", { onClick: onClick, "aria-label": rotulo, style: { width: 44, height: 44, margin: `${topo - folga}px ${-folga}px ${-folga}px`, padding: 0,
+            border: "none", background: "transparent", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 } },
+        React.createElement("span", { style: { width: tam, height: tam, boxSizing: "border-box", border: `1.5px solid ${cor}`, borderRadius: raio, color: cor, fontSize: fonte,
+                lineHeight: 1, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: SANS } }, "\u2713")));
+}
+// texto que funciona como botão (ex.: "concluir tudo"), com área de toque mais alta sem mudar o desenho
+const LINK_TOQUE = { padding: "12px 8px", margin: "-12px -8px", position: "relative" };
 function Item({ item, concluir, partes = null, cfg, anki }) {
     const cor = item.tipo === "bonus" ? (item.baixa ? C.ink3 : C.star)
         : item.tipo === "questoes" ? C.card : item.tipo === "revisao" ? C.rev : areaColor(item.area);
@@ -5619,12 +5647,9 @@ function Item({ item, concluir, partes = null, cfg, anki }) {
     const link = { border: "none", background: "none", padding: 0, cursor: "pointer", color: C.acento, fontSize: 11.5, fontFamily: SANS };
     return (React.createElement("div", { style: { background: C.surface, borderLeft: `3px solid ${item.adiado > 0 ? C.amber : cor}`, borderRadius: 10,
             marginBottom: 7, padding: "11px 12px", display: "flex", gap: 11, alignItems: "flex-start" } },
-        React.createElement("button", { onClick: () => (soParte ? partes.concluir(item) : concluir(item)), "aria-label": soParte ? `Concluir parte ${item.parte} de ${item.partes}` : "Concluir", style: {
-                width: 23, height: 23, flexShrink: 0, marginTop: 1, cursor: "pointer", border: `1.5px solid ${cor}`,
-                background: "transparent", borderRadius: 6, color: cor, fontSize: 13.5, lineHeight: 1, padding: 0
-            } }, "\u2713"),
+        React.createElement(BotaoMarcar, { onClick: () => (soParte ? partes.concluir(item) : concluir(item)), rotulo: soParte ? `Concluir parte ${item.parte} de ${item.partes}` : "Concluir", cor: cor, tam: 24, topo: 0 }),
         React.createElement("div", { style: { flex: 1, minWidth: 0 } },
-            React.createElement("div", { style: { fontSize: 11, color: cor, fontWeight: 600, marginBottom: 2 } },
+            React.createElement("div", { style: { fontSize: 12, color: cor, fontWeight: 600, marginBottom: 2 } },
                 "Semana ",
                 item.semana,
                 " \u00B7 ",
@@ -5668,7 +5693,8 @@ function Item({ item, concluir, partes = null, cfg, anki }) {
                     " \u00B7 adiada ",
                     item.adiado,
                     "\u00D7")),
-            soParte && React.createElement("button", { style: { ...link, marginTop: 4 }, onClick: () => concluir(item) }, "concluir tudo"),
+            soParte && React.createElement("div", { style: { marginTop: 4 } },
+                React.createElement("button", { style: { ...link, ...LINK_TOQUE }, onClick: () => concluir(item) }, "concluir tudo")),
             item.tipo === "revisao" && cfg && anki && React.createElement(LinhaAnki, { item: item, cfg: cfg, anki: anki }))));
 }
 /* ---------- GRÁFICO ---------- */
@@ -5692,6 +5718,10 @@ function Grafico({ registro, segAtual, plano }) {
     const max = Math.max(...dados.map((d) => d.total), 1);
     const L = 15, H = 92, G = 5;
     const W = dados.length * (L + G);
+    // o desenho encolhe para caber em ~380 px: a fonte cresce na mesma proporção (≥ 10 px na tela) e os rótulos ficam
+    // a cada "passo" semanas para não se encavalarem (2.9.3; antes, 7 unidades viravam 3-4 px num ano inteiro)
+    const fsRot = Math.max(7, (10 * (W + 14)) / 380), passoRot = Math.max(1, Math.ceil((fsRot * 1.25) / (L + G)));
+    const altRot = 14 + fsRot * 2.6;
     const totFeitos = dados.filter((d) => !d.previsto).reduce((a, d) => a + d.feitos, 0);
     const totFalta = dados.filter((d) => d.fechada).reduce((a, d) => a + d.total - d.feitos, 0);
     const totPend = dados.filter((d) => !d.previsto && !d.fechada).reduce((a, d) => a + d.total - d.feitos, 0);
@@ -5700,20 +5730,20 @@ function Grafico({ registro, segAtual, plano }) {
         React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 11 } },
             React.createElement("span", { style: { fontSize: 13, fontWeight: 600 } }, "Pontos por semana"),
             React.createElement("span", { style: { fontSize: 11.5, color: C.ink2 } }, "in\u00EDcio de cada semana")),
-        React.createElement("svg", { width: "100%", viewBox: `-14 0 ${W + 14} ${H + 34}`, style: { display: "block" } }, dados.map((d, i) => {
+        React.createElement("svg", { width: "100%", viewBox: `-14 0 ${W + 14} ${H + altRot}`, style: { display: "block" } }, dados.map((d, i) => {
             const x = i * (L + G), hT = (d.total / max) * H, hF = (d.feitos / max) * H;
             return (React.createElement("g", { key: d.k },
                 d.fechada && hT > hF && React.createElement("rect", { x: x, y: H - hT, width: L, height: hT - hF, fill: C.falta }),
                 hF > 0 && React.createElement("rect", { x: x, y: H - hF, width: L, height: hF, fill: C.cumprido }),
                 React.createElement("rect", { x: x + 0.5, y: H - hT + 0.5, width: L - 1, height: Math.max(0, hT - 1), fill: "none", stroke: C.contorno, strokeWidth: "1", strokeDasharray: d.previsto && d.fator < 1 ? "2 2" : "0" }),
                 d.atual && React.createElement("rect", { x: x, y: H + 3, width: L, height: 2, fill: C.acento }),
-                React.createElement("text", { x: x + L / 2, y: H + 12, textAnchor: "end", fontSize: "7", fontFamily: SANS, fill: d.atual ? C.acento : C.ink2, fontWeight: d.atual ? 600 : 400, transform: `rotate(-60 ${x + L / 2} ${H + 12})` }, fmtCurto(d.k))));
+                (i % passoRot === 0 || d.atual) && React.createElement("text", { x: x + L / 2, y: H + 12, textAnchor: "end", fontSize: fsRot, fontFamily: SANS, fill: d.atual ? C.acento : C.ink2, fontWeight: d.atual ? 600 : 400, transform: `rotate(-60 ${x + L / 2} ${H + 12})` }, fmtCurto(d.k))));
         })),
-        React.createElement("div", { style: { display: "flex", gap: 14, marginTop: 9, fontSize: 11, color: C.ink2, flexWrap: "wrap" } },
+        React.createElement("div", { style: { display: "flex", gap: 14, marginTop: 9, fontSize: 12, color: C.ink2, flexWrap: "wrap" } },
             React.createElement(Leg, { cor: C.cumprido, t: `${totFeitos} cumpridos` }),
             React.createElement(Leg, { cor: C.falta, t: `${totFalta} não cumpridos` }),
             React.createElement(Leg, { contorno: true, t: `${totPend} em aberto · ${totPrev} previstos` })),
-        React.createElement("div", { style: { fontSize: 11, color: C.ink2, marginTop: 7, lineHeight: 1.45 } }, "Verde \u00E9 o cumprido; vermelho, o que ficou por fazer em semanas j\u00E1 fechadas; a parte s\u00F3 com contorno ainda est\u00E1 por fazer. Contorno tracejado marca carga reduzida.")));
+        React.createElement("div", { style: { fontSize: 12, color: C.ink2, marginTop: 7, lineHeight: 1.45 } }, "Verde \u00E9 o cumprido; vermelho, o que ficou por fazer em semanas j\u00E1 fechadas; a parte s\u00F3 com contorno ainda est\u00E1 por fazer. Contorno tracejado marca carga reduzida.")));
 }
 const Leg = ({ cor, t, contorno }) => (React.createElement("span", { style: { display: "flex", alignItems: "center", gap: 6 } },
     React.createElement("span", { style: { width: 10, height: 10, display: "inline-block",
@@ -5740,7 +5770,7 @@ function CalendarioEscala({ cfg, escala, hoje, marcarDia, confirmarMes, irParaDa
     const lancada = mesConfirmado(escala, primeiro);
     const mudar = (k) => { const d = new Date(a, m - 1 + k, 1); setMes(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`); };
     const total = dias.reduce((s, d) => s + d.cap, 0);
-    const seta = { ...BOTAO2, padding: "4px 12px", fontSize: 15, lineHeight: 1 };
+    const seta = { ...BOTAO2, padding: "4px 12px", fontSize: 17, lineHeight: 1, minWidth: 44, minHeight: 44 };
     return (React.createElement("div", { style: { ...CARTAO, padding: 12 } },
         React.createElement("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between" } },
             React.createElement("button", { "aria-label": "M\u00EAs anterior", style: seta, onClick: () => mudar(-1) }, "\u2039"),
@@ -5756,7 +5786,7 @@ function CalendarioEscala({ cfg, escala, hoje, marcarDia, confirmarMes, irParaDa
             fmtMin(total),
             " no m\u00EAs"),
         React.createElement("div", { role: "grid", "aria-label": "Escala do m\u00EAs", style: { display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 3, marginTop: 10 } },
-            DIA_SEM.map((d) => React.createElement("div", { key: d, style: { fontSize: 10.5, color: C.ink2, textAlign: "center", paddingBottom: 2 } }, d)),
+            DIA_SEM.map((d) => React.createElement("div", { key: d, style: { fontSize: 11.5, color: C.ink2, textAlign: "center", paddingBottom: 2 } }, d)),
             Array.from({ length: vazio }, (_, i) => React.createElement("div", { key: "v" + i })),
             dias.map((d) => {
                 const k = SEQUENCIA_MARCAS.indexOf(d.marca || ""), prox = SEQUENCIA_MARCAS[(k + 1) % SEQUENCIA_MARCAS.length];
@@ -5764,8 +5794,8 @@ function CalendarioEscala({ cfg, escala, hoje, marcarDia, confirmarMes, irParaDa
                 return (React.createElement("button", { key: d.data, onClick: () => marcarDia(d.data, prox), "aria-label": `${Number(d.data.slice(8))}: ${d.marca ? MARCAS[d.marca] : TIPO_DIA[d.tipo] || "dia comum"}, ${d.cap} minutos`, style: { background: d.data === hoje ? C.acentoSuave : C.noite, border: `1px solid ${cor}`, borderRadius: 6,
                         padding: "4px 0 3px", cursor: "pointer", color: C.ink, fontFamily: SANS, minHeight: 50 } },
                     React.createElement("div", { style: { fontSize: 12.5, fontWeight: d.data === hoje ? 700 : 500 } }, Number(d.data.slice(8))),
-                    React.createElement("div", { style: { fontSize: 10, color: COR_MARCA[d.marca] || (d.tipo === "pos" ? C.card : C.ink3), fontWeight: 600, minHeight: 12 } }, d.marca ? SIGLA_MARCA[d.marca] : d.tipo === "pos" ? "pós" : ""),
-                    React.createElement("div", { style: { fontSize: 10, color: d.provisorio ? C.amber : C.ink2 } }, d.cap)));
+                    React.createElement("div", { style: { fontSize: 11, color: COR_MARCA[d.marca] || (d.tipo === "pos" ? C.card : C.ink3), fontWeight: 600, minHeight: 12 } }, d.marca ? SIGLA_MARCA[d.marca] : d.tipo === "pos" ? "pós" : ""),
+                    React.createElement("div", { style: { fontSize: 11, color: d.provisorio ? C.amber : C.ink2 } }, d.cap)));
             })),
         React.createElement("div", { style: { ...nota(9), display: "flex", flexWrap: "wrap", gap: "4px 12px" } },
             React.createElement("span", null,
@@ -5851,8 +5881,7 @@ function Bonus({ bonus, cfg, setCfg, toggle }) {
         React.createElement(SecaoTitulo, { texto: "Fila de aulas b\u00F4nus" }),
         pend.map((x) => (React.createElement("div", { key: x.id, style: { background: C.surface, padding: "10px 12px", marginBottom: 6, borderLeft: `3px solid ${C.star}`,
                 display: "flex", gap: 11, alignItems: "flex-start" } },
-            React.createElement("button", { onClick: () => toggle(x.id), style: { width: 22, height: 22, flexShrink: 0, marginTop: 2, cursor: "pointer",
-                    border: `1.5px solid ${C.star}`, background: "transparent", borderRadius: 4, color: C.star, fontSize: 13, lineHeight: 1, padding: 0 } }, "\u2713"),
+            React.createElement(BotaoMarcar, { onClick: () => toggle(x.id), rotulo: `Marcar ${x.nome} como feita`, cor: C.star, tam: 24, raio: 4, topo: 1, fonte: 13 }),
             React.createElement("div", { style: { flex: 1, minWidth: 0 } },
                 React.createElement("div", { style: { fontSize: 14, lineHeight: 1.35 } }, x.nome),
                 React.createElement("div", { style: { fontSize: 11.5, color: C.ink2, marginTop: 3 } },
@@ -5870,10 +5899,9 @@ function Bonus({ bonus, cfg, setCfg, toggle }) {
         React.createElement(SecaoTitulo, { texto: `Baixa prioridade · ${baixa.length}` }),
         React.createElement("div", { style: { background: C.surface, padding: "11px 12px" } },
             React.createElement("button", { onClick: () => setVerTudo(!verTudo), style: { border: "none", background: "none", color: C.acento,
-                    fontSize: 13, cursor: "pointer", padding: 0, textDecoration: "underline" } }, verTudo ? "ocultar" : "mostrar lista"),
+                    fontSize: 13, cursor: "pointer", padding: 0, textDecoration: "underline", minHeight: 44, display: "block" } }, verTudo ? "ocultar" : "mostrar lista"),
             verTudo && React.createElement("div", { style: { marginTop: 9 } }, baixa.map((x) => (React.createElement("div", { key: x.id, style: { display: "flex", gap: 9, alignItems: "flex-start", marginTop: 7 } },
-                React.createElement("button", { onClick: () => toggle(x.id), style: { width: 19, height: 19, flexShrink: 0, marginTop: 2, cursor: "pointer",
-                        border: `1.5px solid ${C.line}`, background: "transparent", borderRadius: 3, color: C.ink2, fontSize: 11, lineHeight: 1, padding: 0 } }, "\u2713"),
+                React.createElement(BotaoMarcar, { onClick: () => toggle(x.id), rotulo: `Marcar ${x.nome} como feita`, cor: C.line, tam: 20, raio: 3, topo: 1, fonte: 12 }),
                 React.createElement("div", { style: { fontSize: 13, color: C.ink2, lineHeight: 1.4 } },
                     x.nome,
                     React.createElement("span", { style: { color: C.ink3 } },
@@ -6135,7 +6163,7 @@ function PainelAnki({ cfg, setCfg, blocos, lerAnki, ankiMsg, locAnki: loc, setLo
                 cursor: "pointer", padding: 0, marginTop: 12, textDecoration: "underline" } }, verMapa ? "Ocultar associações" : `Ver associações (${nAssoc} de ${blocos.length} aulas)`),
         verMapa && (React.createElement("div", { style: { marginTop: 8 } },
             Object.keys(porSemana).sort().map((sem) => (React.createElement("div", { key: sem, style: { borderTop: `1px solid ${C.line}`, padding: "7px 0" } },
-                React.createElement("div", { style: { fontSize: 11, color: C.ink2 } },
+                React.createElement("div", { style: { fontSize: 12, color: C.ink2 } },
                     "Semana ",
                     sem),
                 porSemana[sem].map((b) => {
@@ -6154,7 +6182,7 @@ function PainelAnki({ cfg, setCfg, blocos, lerAnki, ankiMsg, locAnki: loc, setLo
             loc.baralhos.length > 0 && (() => {
                 const livres = loc.baralhos.filter((d) => !usados.has(d));
                 return livres.length > 0 && (React.createElement("div", { style: { borderTop: `1px solid ${C.line}`, paddingTop: 8, marginTop: 4 } },
-                    React.createElement("div", { style: { fontSize: 11, color: C.ink2 } },
+                    React.createElement("div", { style: { fontSize: 12, color: C.ink2 } },
                         "Baralhos sem aula (",
                         livres.length,
                         ")"),
@@ -6321,7 +6349,7 @@ function PainelInternato({ cfg, setCfg }) {
                     " no p\u00F3s \u00B7 ",
                     p.folga,
                     " na folga"),
-                perfilAberto === k && React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6, marginTop: 6 } }, [["util", "Dia comum"], ["plantao", "Plantão"], ["pos", "Pós-plantão"], ["folga", "Folga e fim de semana"], ["plantoesSemana", "Plantões/semana"]].map(([c, r]) => (React.createElement("label", { key: c, style: { fontSize: 11, color: C.ink2 } },
+                perfilAberto === k && React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6, marginTop: 6 } }, [["util", "Dia comum"], ["plantao", "Plantão"], ["pos", "Pós-plantão"], ["folga", "Folga e fim de semana"], ["plantoesSemana", "Plantões/semana"]].map(([c, r]) => (React.createElement("label", { key: c, style: { fontSize: 12, color: C.ink2 } },
                     r,
                     React.createElement("input", { inputMode: "numeric", style: pequeno, value: p[c], onChange: (e) => {
                             const v = Math.max(0, Number(e.target.value.replace(/\D/g, "")) || 0);
@@ -6557,8 +6585,8 @@ function Grupo({ titulo, resumo, children }) {
 }
 const Secao = ({ titulo, resumo, children }) => React.createElement(Grupo, { titulo: titulo, resumo: resumo },
     React.createElement("div", { style: CARTAO }, children));
-const Opcao = ({ marcada, aoMudar, cor = C.acento, children }) => (React.createElement("label", { style: { display: "flex", alignItems: "center", gap: 9, fontSize: 13, cursor: "pointer" } },
-    React.createElement("input", { type: "checkbox", checked: marcada, onChange: (e) => aoMudar(e.target.checked), style: { accentColor: cor, width: 17, height: 17, flexShrink: 0 } }),
+const Opcao = ({ marcada, aoMudar, cor = C.acento, children }) => (React.createElement("label", { style: { display: "flex", alignItems: "center", gap: 10, fontSize: 13, cursor: "pointer", minHeight: 44 } },
+    React.createElement("input", { type: "checkbox", checked: marcada, onChange: (e) => aoMudar(e.target.checked), style: { accentColor: cor, width: 20, height: 20, flexShrink: 0, margin: 0 } }),
     children));
 const Faixa = ({ cfg, setCfg, chave, min, max, passo = 1, cor = C.acento, mt }) => (React.createElement("input", { type: "range", min: min, max: max, step: passo, value: cfg[chave], style: { width: "100%", accentColor: cor, ...(mt ? { marginTop: mt } : {}) }, onChange: (e) => setCfg({ ...cfg, [chave]: Number(e.target.value) }) }));
 const Aviso = ({ cor = C.amber, fundo = C.amberSoft, children }) => (React.createElement("div", { style: { background: fundo, borderLeft: `3px solid ${cor}`, padding: "11px 12px", fontSize: 12.5, lineHeight: 1.5, borderRadius: 8 } }, children));
@@ -8837,10 +8865,10 @@ function NoBaralho({ no, nivel, estudar, abertos, alternar }) {
     const filhos = [...no.filhos.values()].sort((a, b) => a.rotulo.localeCompare(b.rotulo, "pt-BR", { numeric: true }));
     const aberto = abertos.has(no.nome);
     return (React.createElement(React.Fragment, null,
-        React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 6, padding: "7px 0", paddingLeft: nivel * 14, borderTop: `1px solid ${C.line}` } },
-            React.createElement("button", { "aria-label": filhos.length ? (aberto ? "Recolher" : "Expandir") : undefined, onClick: () => filhos.length && alternar(no.nome), style: { width: 20, border: "none", background: "none", color: C.ink2, cursor: filhos.length ? "pointer" : "default", padding: 0, fontSize: 12 } }, filhos.length ? (aberto ? "▾" : "▸") : ""),
+        React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 6, minHeight: 44, paddingLeft: nivel * 14, borderTop: `1px solid ${C.line}` } },
+            React.createElement("button", { "aria-label": filhos.length ? (aberto ? "Recolher" : "Expandir") : undefined, onClick: () => filhos.length && alternar(no.nome), style: { width: 36, minHeight: 44, border: "none", background: "none", color: C.ink2, cursor: filhos.length ? "pointer" : "default", padding: 0, fontSize: 13 } }, filhos.length ? (aberto ? "▾" : "▸") : ""),
             React.createElement("button", { onClick: () => estudar(no.nome), style: { flex: 1, minWidth: 0, textAlign: "left", border: "none", background: "none", color: C.ink,
-                    cursor: "pointer", fontFamily: SANS, fontSize: 13.5, padding: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, no.rotulo),
+                    cursor: "pointer", fontFamily: SANS, fontSize: 13.5, padding: 0, minHeight: 44, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, no.rotulo),
             React.createElement("span", { style: { fontSize: 12, color: no.vencidos ? C.ok : C.ink3, minWidth: 34, textAlign: "right" } }, no.vencidos),
             React.createElement("span", { style: { fontSize: 12, color: no.novos ? C.card : C.ink3, minWidth: 34, textAlign: "right" } }, no.novos)),
         aberto && filhos.map((f) => React.createElement(NoBaralho, { key: f.nome, no: f, nivel: nivel + 1, estudar: estudar, abertos: abertos, alternar: alternar }))));
@@ -9254,6 +9282,7 @@ function LotesClaude({ cfg, setCfg, concluido, blocos = [] }) {
     const cc = cfgCartoes(cfg), chave = cc.chaveLotes || "";
     const [lista, setLista] = useState(null), [msg, setMsg] = useState(""), [erro, setErro] = useState(""), [ocupado, setOcupado] = useState(false);
     const [fora, setFora] = useState(() => new Set()); // grupos de cards antigos que ficam (desmarcados)
+    const [verLotes, setVerLotes] = useState(false); // lista dos lotes aberta (com 2 ou mais, ela começa recolhida)
     useEffect(() => {
         if (!chave || !navigator.onLine)
             return;
@@ -9311,9 +9340,27 @@ function LotesClaude({ cfg, setCfg, concluido, blocos = [] }) {
         }
         setOcupado(false);
     };
+    // 2.9.3: com 2 lotes ou mais, o botão "Importar todos" vem primeiro e a lista fica recolhida
+    const varios = pend.length > 1, tamTotal = pend.reduce((s, l) => s + (l.tamanho || 0), 0);
+    const corrigidos = pend.filter((l) => (cc.lotes || {})[l.id]).length;
+    const botaoTodos = pend.length > 0 && (varios || mostrarAntigos) && React.createElement("button", { disabled: ocupado, style: { ...BOTAO, width: "100%", marginTop: 12, minHeight: 44 }, onClick: () => importar(pend, mostrarAntigos && escolhidos.length > 0) },
+        varios ? `Importar todos (${pend.length})` : "Importar",
+        mostrarAntigos && escolhidos.length ? " e retirar os antigos" : "");
     return (React.createElement("div", { style: { ...CARTAO, marginBottom: 10, borderColor: C.acentoBorda } },
         React.createElement("div", { style: { fontFamily: SERIF, fontSize: 16 } }, "Lotes do Claude"),
-        pend.map((l) => (React.createElement("div", { key: l.id, style: { display: "flex", alignItems: "center", gap: 10, marginTop: 8 } },
+        varios && React.createElement("div", { style: nota(4) },
+            pend.length,
+            " lotes para importar",
+            corrigidos ? ` (${corrigidos === pend.length ? "todos" : corrigidos} com versão corrigida)` : "",
+            " \u00B7",
+            " ",
+            pend.reduce((s, l) => s + (l.cartoes || 0), 0).toLocaleString("pt-BR"),
+            " cart\u00F5es",
+            tamTotal ? ` · ${fmtTam(tamTotal)} para baixar` : ""),
+        !mostrarAntigos && botaoTodos,
+        varios && React.createElement("button", { onClick: () => setVerLotes((v) => !v), style: { border: "none", background: "none", color: C.acento, fontSize: 12.5,
+                cursor: "pointer", fontFamily: SANS, padding: "12px 0", minHeight: 44, display: "block" } }, verLotes ? "Esconder a lista" : `Ver os ${pend.length} lotes`),
+        (!varios || verLotes) && pend.map((l) => (React.createElement("div", { key: l.id, style: { display: "flex", alignItems: "center", gap: 10, marginTop: 8 } },
             React.createElement("div", { style: { flex: 1, fontSize: 13 } },
                 l.titulo || l.id,
                 React.createElement("div", { style: { fontSize: 11.5, color: C.ink2 } },
@@ -9322,7 +9369,7 @@ function LotesClaude({ cfg, setCfg, concluido, blocos = [] }) {
                     l.imagens ? ` · ${l.imagens} imagens` : "",
                     l.tamanho ? ` · ${fmtTam(l.tamanho)}` : "",
                     (cc.lotes || {})[l.id] ? " · versão corrigida" : "")),
-            React.createElement("button", { disabled: ocupado, style: { ...BOTAO2, padding: "6px 11px", fontSize: 12.5 }, onClick: () => importar([l]) }, "Importar")))),
+            React.createElement("button", { disabled: ocupado, style: { ...BOTAO2, padding: "0 14px", minHeight: 44, fontSize: 12.5 }, onClick: () => importar([l]) }, "Importar")))),
         mostrarAntigos && React.createElement("div", { style: { marginTop: pend.length ? 14 : 8, paddingTop: pend.length ? 12 : 0, borderTop: pend.length ? `1px solid ${C.line}` : "none" } },
             React.createElement("div", { style: { fontSize: 13.5, fontWeight: 600 } }, "Cards antigos"),
             React.createElement("div", { style: nota(3) },
@@ -9356,9 +9403,7 @@ function LotesClaude({ cfg, setCfg, concluido, blocos = [] }) {
                 escolhidos.length,
                 " cards antigos"),
             React.createElement("button", { disabled: ocupado, style: { border: "none", background: "none", color: C.ink2, fontSize: 12.5, cursor: "pointer", padding: "10px 0 0", fontFamily: SANS }, onClick: () => setCfg((c) => ({ ...c, cartoes: { ...cfgCartoes(c), antigosDecididos: true } })) }, "Manter todos e n\u00E3o perguntar de novo")),
-        pend.length > 0 && React.createElement("button", { disabled: ocupado, style: { ...BOTAO, width: "100%", marginTop: 12 }, onClick: () => importar(pend, mostrarAntigos && escolhidos.length > 0) },
-            pend.length > 1 ? `Importar todos (${pend.length})` : "Importar",
-            mostrarAntigos && escolhidos.length ? " e retirar os antigos" : ""),
+        mostrarAntigos && botaoTodos,
         msg && React.createElement("div", { style: { ...nota(8), color: C.acento } }, msg),
         erro && React.createElement("div", { style: { ...nota(8), color: C.red } }, erro)));
 }
@@ -9557,7 +9602,7 @@ function GraficoCartoes() {
     const fmtV = (x) => { const r = Math.round(x); return tempo ? (r >= 60 ? `${Math.floor(r / 60)}h${String(r % 60).padStart(2, "0")}` : `${r} min`) : String(r); };
     const rot = (b) => (dados.porSemana ? `semana de ${fmtCurto(b.ini)}` : fmtCurto(b.fim));
     const b = sel !== null ? dados.barras[sel] : null;
-    const seg = (o, rotulo, at, set) => (React.createElement("div", { role: "group", "aria-label": rotulo, style: { display: "flex", border: `1px solid ${C.line}`, borderRadius: 8, overflow: "hidden" } }, o.map(([k, t]) => React.createElement("button", { key: t, "aria-pressed": at === k, onClick: () => set(k), style: { border: "none", padding: "6px 9px", fontSize: 12, cursor: "pointer",
+    const seg = (o, rotulo, at, set) => (React.createElement("div", { role: "group", "aria-label": rotulo, style: { display: "flex", border: `1px solid ${C.line}`, borderRadius: 8, overflow: "hidden" } }, o.map(([k, t]) => React.createElement("button", { key: t, "aria-pressed": at === k, onClick: () => set(k), style: { border: "none", padding: "6px 10px", minHeight: 40, fontSize: 12.5, cursor: "pointer",
             fontFamily: SANS, background: at === k ? C.acentoSuave : "transparent", color: at === k ? C.acento : C.ink2, fontWeight: at === k ? 650 : 450 } }, t))));
     const ticks = [0, Math.floor((n - 1) / 2), n - 1];
     return (React.createElement("div", { style: { ...CARTAO, marginTop: 10 } },
@@ -9621,7 +9666,7 @@ function GraficoCartoes() {
                 Math.round(dados.cartoes / periodo),
                 " cart\u00F5es por dia")),
         React.createElement("button", { onClick: () => setTabela(!tabela), "aria-expanded": tabela, style: { border: "none", background: "none", color: C.acento, fontSize: 12.5,
-                cursor: "pointer", padding: "10px 0 0", fontFamily: SANS } }, tabela ? "esconder a tabela" : "ver em tabela"),
+                cursor: "pointer", padding: "10px 0 0", minHeight: 44, fontFamily: SANS } }, tabela ? "esconder a tabela" : "ver em tabela"),
         tabela && React.createElement("table", { style: { width: "100%", fontSize: 12, marginTop: 6, borderCollapse: "collapse" } },
             React.createElement("thead", null,
                 React.createElement("tr", { style: { color: C.ink2, textAlign: "right" } },
@@ -9655,7 +9700,7 @@ function LinhaFlashHoje({ dia, estudar }) {
             dia.flash > 0 && React.createElement("div", { style: { fontSize: 11.5, color: C.ink2 } },
                 fmtMin(dia.flash),
                 " reservados no dia para os cart\u00F5es fora das revis\u00F5es do plano")),
-        n > 0 && React.createElement("button", { style: { ...BOTAO, padding: "7px 12px", fontSize: 12.5 }, onClick: estudar }, "Estudar")));
+        n > 0 && React.createElement("button", { style: { ...BOTAO, padding: "0 16px", minHeight: 44, fontSize: 13 }, onClick: estudar }, "Estudar")));
 }
 ReactDOM.createRoot(document.getElementById("raiz")).render(React.createElement(Protecao, null,
     React.createElement(App, null)));

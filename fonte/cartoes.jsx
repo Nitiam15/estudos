@@ -1685,12 +1685,12 @@ function NoBaralho({ no, nivel, estudar, abertos, alternar }) {
   const filhos = [...no.filhos.values()].sort((a, b) => a.rotulo.localeCompare(b.rotulo, "pt-BR", { numeric: true }));
   const aberto = abertos.has(no.nome);
   return (<>
-    <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "7px 0", paddingLeft: nivel * 14, borderTop: `1px solid ${C.line}` }}>
+    <div style={{ display: "flex", alignItems: "center", gap: 6, minHeight: 44, paddingLeft: nivel * 14, borderTop: `1px solid ${C.line}` }}>
       <button aria-label={filhos.length ? (aberto ? "Recolher" : "Expandir") : undefined} onClick={() => filhos.length && alternar(no.nome)}
-        style={{ width: 20, border: "none", background: "none", color: C.ink2, cursor: filhos.length ? "pointer" : "default", padding: 0, fontSize: 12 }}>
+        style={{ width: 36, minHeight: 44, border: "none", background: "none", color: C.ink2, cursor: filhos.length ? "pointer" : "default", padding: 0, fontSize: 13 }}>
         {filhos.length ? (aberto ? "▾" : "▸") : ""}</button>
       <button onClick={() => estudar(no.nome)} style={{ flex: 1, minWidth: 0, textAlign: "left", border: "none", background: "none", color: C.ink,
-        cursor: "pointer", fontFamily: SANS, fontSize: 13.5, padding: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{no.rotulo}</button>
+        cursor: "pointer", fontFamily: SANS, fontSize: 13.5, padding: 0, minHeight: 44, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{no.rotulo}</button>
       <span style={{ fontSize: 12, color: no.vencidos ? C.ok : C.ink3, minWidth: 34, textAlign: "right" }}>{no.vencidos}</span>
       <span style={{ fontSize: 12, color: no.novos ? C.card : C.ink3, minWidth: 34, textAlign: "right" }}>{no.novos}</span>
     </div>
@@ -2040,6 +2040,7 @@ function LotesClaude({ cfg, setCfg, concluido, blocos = [] }) {
   const cc = cfgCartoes(cfg), chave = cc.chaveLotes || "";
   const [lista, setLista] = useState(null), [msg, setMsg] = useState(""), [erro, setErro] = useState(""), [ocupado, setOcupado] = useState(false);
   const [fora, setFora] = useState(() => new Set());   // grupos de cards antigos que ficam (desmarcados)
+  const [verLotes, setVerLotes] = useState(false);     // lista dos lotes aberta (com 2 ou mais, ela começa recolhida)
   useEffect(() => {
     if (!chave || !navigator.onLine) return;
     let vivo = true;
@@ -2084,15 +2085,26 @@ function LotesClaude({ cfg, setCfg, concluido, blocos = [] }) {
     } catch (e) { setErro(e.message || String(e)); setMsg(""); }
     setOcupado(false);
   };
+  // 2.9.3: com 2 lotes ou mais, o botão "Importar todos" vem primeiro e a lista fica recolhida
+  const varios = pend.length > 1, tamTotal = pend.reduce((s, l) => s + (l.tamanho || 0), 0);
+  const corrigidos = pend.filter((l) => (cc.lotes || {})[l.id]).length;
+  const botaoTodos = pend.length > 0 && (varios || mostrarAntigos) && <button disabled={ocupado} style={{ ...BOTAO, width: "100%", marginTop: 12, minHeight: 44 }}
+    onClick={() => importar(pend, mostrarAntigos && escolhidos.length > 0)}>
+    {varios ? `Importar todos (${pend.length})` : "Importar"}{mostrarAntigos && escolhidos.length ? " e retirar os antigos" : ""}</button>;
   return (
     <div style={{ ...CARTAO, marginBottom: 10, borderColor: C.acentoBorda }}>
       <div style={{ fontFamily: SERIF, fontSize: 16 }}>Lotes do Claude</div>
-      {pend.map((l) => (
+      {varios && <div style={nota(4)}>{pend.length} lotes para importar{corrigidos ? ` (${corrigidos === pend.length ? "todos" : corrigidos} com versão corrigida)` : ""} ·
+        {" "}{pend.reduce((s, l) => s + (l.cartoes || 0), 0).toLocaleString("pt-BR")} cartões{tamTotal ? ` · ${fmtTam(tamTotal)} para baixar` : ""}</div>}
+      {!mostrarAntigos && botaoTodos}
+      {varios && <button onClick={() => setVerLotes((v) => !v)} style={{ border: "none", background: "none", color: C.acento, fontSize: 12.5,
+        cursor: "pointer", fontFamily: SANS, padding: "12px 0", minHeight: 44, display: "block" }}>{verLotes ? "Esconder a lista" : `Ver os ${pend.length} lotes`}</button>}
+      {(!varios || verLotes) && pend.map((l) => (
         <div key={l.id} style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 8 }}>
           <div style={{ flex: 1, fontSize: 13 }}>{l.titulo || l.id}
             <div style={{ fontSize: 11.5, color: C.ink2 }}>{l.cartoes || 0} cartões{l.imagens ? ` · ${l.imagens} imagens` : ""}{l.tamanho ? ` · ${fmtTam(l.tamanho)}` : ""}
               {(cc.lotes || {})[l.id] ? " · versão corrigida" : ""}</div></div>
-          <button disabled={ocupado} style={{ ...BOTAO2, padding: "6px 11px", fontSize: 12.5 }} onClick={() => importar([l])}>Importar</button>
+          <button disabled={ocupado} style={{ ...BOTAO2, padding: "0 14px", minHeight: 44, fontSize: 12.5 }} onClick={() => importar([l])}>Importar</button>
         </div>))}
       {mostrarAntigos && <div style={{ marginTop: pend.length ? 14 : 8, paddingTop: pend.length ? 12 : 0, borderTop: pend.length ? `1px solid ${C.line}` : "none" }}>
         <div style={{ fontSize: 13.5, fontWeight: 600 }}>Cards antigos</div>
@@ -2112,9 +2124,7 @@ function LotesClaude({ cfg, setCfg, concluido, blocos = [] }) {
         <button disabled={ocupado} style={{ border: "none", background: "none", color: C.ink2, fontSize: 12.5, cursor: "pointer", padding: "10px 0 0", fontFamily: SANS }}
           onClick={() => setCfg((c) => ({ ...c, cartoes: { ...cfgCartoes(c), antigosDecididos: true } }))}>Manter todos e não perguntar de novo</button>
       </div>}
-      {pend.length > 0 && <button disabled={ocupado} style={{ ...BOTAO, width: "100%", marginTop: 12 }}
-        onClick={() => importar(pend, mostrarAntigos && escolhidos.length > 0)}>
-        {pend.length > 1 ? `Importar todos (${pend.length})` : "Importar"}{mostrarAntigos && escolhidos.length ? " e retirar os antigos" : ""}</button>}
+      {mostrarAntigos && botaoTodos}
       {msg && <div style={{ ...nota(8), color: C.acento }}>{msg}</div>}
       {erro && <div style={{ ...nota(8), color: C.red }}>{erro}</div>}
     </div>
@@ -2301,7 +2311,7 @@ function GraficoCartoes() {
   const b = sel !== null ? dados.barras[sel] : null;
   const seg = (o, rotulo, at, set) => (
     <div role="group" aria-label={rotulo} style={{ display: "flex", border: `1px solid ${C.line}`, borderRadius: 8, overflow: "hidden" }}>
-      {o.map(([k, t]) => <button key={t} aria-pressed={at === k} onClick={() => set(k)} style={{ border: "none", padding: "6px 9px", fontSize: 12, cursor: "pointer",
+      {o.map(([k, t]) => <button key={t} aria-pressed={at === k} onClick={() => set(k)} style={{ border: "none", padding: "6px 10px", minHeight: 40, fontSize: 12.5, cursor: "pointer",
         fontFamily: SANS, background: at === k ? C.acentoSuave : "transparent", color: at === k ? C.acento : C.ink2, fontWeight: at === k ? 650 : 450 }}>{t}</button>)}
     </div>);
   const ticks = [0, Math.floor((n - 1) / 2), n - 1];
@@ -2347,7 +2357,7 @@ function GraficoCartoes() {
         <span style={{ color: C.ink2 }}>Média no período</span><span>{Math.round(dados.cartoes / periodo)} cartões por dia</span>
       </div>
       <button onClick={() => setTabela(!tabela)} aria-expanded={tabela} style={{ border: "none", background: "none", color: C.acento, fontSize: 12.5,
-        cursor: "pointer", padding: "10px 0 0", fontFamily: SANS }}>{tabela ? "esconder a tabela" : "ver em tabela"}</button>
+        cursor: "pointer", padding: "10px 0 0", minHeight: 44, fontFamily: SANS }}>{tabela ? "esconder a tabela" : "ver em tabela"}</button>
       {tabela && <table style={{ width: "100%", fontSize: 12, marginTop: 6, borderCollapse: "collapse" }}>
         <thead><tr style={{ color: C.ink2, textAlign: "right" }}><th style={{ textAlign: "left", fontWeight: 450 }}>{dados.porSemana ? "Semana" : "Dia"}</th>
           {SERIES_CARTOES.map(([k, t]) => <th key={k} style={{ fontWeight: 450 }}>{t}</th>)}<th style={{ fontWeight: 450 }}>Tempo</th></tr></thead>
@@ -2374,7 +2384,7 @@ function LinhaFlashHoje({ dia, estudar }) {
         {n ? <>{n} para hoje · ~{fmtMin(Math.max(1, min))}</> : <span style={{ color: C.ok }}>em dia</span>}
         {dia.flash > 0 && <div style={{ fontSize: 11.5, color: C.ink2 }}>{fmtMin(dia.flash)} reservados no dia para os cartões fora das revisões do plano</div>}
       </div>
-      {n > 0 && <button style={{ ...BOTAO, padding: "7px 12px", fontSize: 12.5 }} onClick={estudar}>Estudar</button>}
+      {n > 0 && <button style={{ ...BOTAO, padding: "0 16px", minHeight: 44, fontSize: 13 }} onClick={estudar}>Estudar</button>}
     </div>
   );
 }
