@@ -214,9 +214,18 @@ ser desfeita. Para não picar um item em partes de poucos minutos, um dia pode p
 que não cabe na soma dos dias que restam fica marcado como "além do tempo do dia", no último dia.
 
 Com os **flashcards do app** ligados, o tempo previsto deles fora das revisões do plano (a média dos próximos 7 dias,
-revista uma vez por semana, no sábado) sai de cada dia do internato, na meta e no plano do dia. O cartão Hoje mostra
-o tempo do dia, a parte dos flashcards e o que fica para o plano. Fora do internato, a meta é de pontos fixos e os
-flashcards ficam além dela. Em Dados › Capacidade semanal dá para recalcular esse tempo na hora.
+revista uma vez por semana, no sábado) sai de cada dia, na meta e no plano do dia. O cartão Hoje mostra o tempo do
+dia, a parte dos flashcards e o que fica para o plano. Desde a 2.9.2 isso vale também fora do internato: os pontos por
+semana são o tempo total de estudo, com os flashcards dentro dele, e a carga de cada dia (plano + flashcards) cabe no
+tempo do dia. Em Dados › Capacidade semanal dá para recalcular esse tempo na hora.
+
+**Meta da semana × dias (2.9.2).** Um item só entra numa semana se couber inteiro na capacidade dela (antes, o primeiro
+item de uma semana vazia entrava mesmo maior que ela). A semana em andamento conta só o tempo dos dias que restam (de
+hoje em diante, menos o já feito hoje) mais o que já foi feito: se dias passam sem estudo, sai da meta o que não cabe
+mais nos dias seguintes, e isso vai para as próximas semanas (a aba Semana mostra a meta do início e a ajustada). Um item
+começado (com partes feitas) só precisa do que falta dele e entra antes das demais pendências. A única exceção são as
+aulas da própria semana do curso e os assuntos que você manteve, que ficam na semana mesmo acima do que cabe (com
+aviso).
 
 **Roteiro do rodízio (2.9.0).** Nos rodízios com planejamento cadastrado (por enquanto, Neurocirurgia), a aba **Semana** mostra
 o cartão *Rodízio*: horários fixos do dia, aula sugerida e as entregas com prazo, desde 14 dias antes do início. As

@@ -1,6 +1,6 @@
 /* Service worker — deixa o app abrir sem internet e controla as atualizações.
    Para publicar uma nova versão: altere VERSAO aqui e em version.json (e APP_VERSION no app). */
-const VERSAO = "2.9.1";
+const VERSAO = "2.9.2";
 const CACHE = "estudos-" + VERSAO;
 const FB = "https://www.gstatic.com/firebasejs/10.14.1/";
 // sem estes o app não abre: a versão nova só é instalada se todos vierem

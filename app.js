@@ -1617,7 +1617,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 
 "use strict";
 const { useState, useEffect, useMemo, useCallback, useRef } = React;
-const APP_VERSION = "2.9.1";
+const APP_VERSION = "2.9.2";
 /* ============================================================
    PLANEJAMENTO DE ESTUDOS — provas de residência (Unifesp e USP-SP)
    Cronograma padrão: MEDPlanner | MEDCURSO 2026 (Notion); outro curso entra pelo importador
@@ -2325,9 +2325,9 @@ function infoDia(data, cfg, escala = {}, blocosInt = blocosInternato(cfg)) {
     min = Math.max(0, min + extra);
     return { data, min: Math.round(min), tipo, marca, bloco: bl, provisorio, ...(roteiro ? { roteiro } : {}) };
 }
-// minutos por dia de flashcards fora das revisões do plano (cartões do app ligados). Nos dias do internato, que têm
-// minutos reais, saem do tempo do dia, na meta da semana e no plano do dia, para as duas medirem a mesma coisa. Fora
-// do internato a meta é em pontos fixos de itens do plano e os flashcards ficam além dela.
+// minutos por dia de flashcards fora das revisões do plano (cartões do app ligados). Saem do tempo de cada dia, na meta
+// da semana e no plano do dia, para as duas medirem a mesma coisa e a carga do dia (plano + flashcards) caber no tempo
+// dele. Desde a 2.9.2 também fora do internato: os pontos fixos da semana passam a ser o tempo total de estudo.
 const flashPorDia = (cfg) => { const cc = typeof cfgCartoes === "function" ? cfgCartoes(cfg) : {}; return cc.ativo ? Math.max(0, Number(cc.minutosForaDoPlano) || 0) : 0; };
 // arredonda uma lista de minutos sem perder o total (a soma dos arredondados = o total arredondado)
 const repartir = (vals) => { let acc = 0, ant = 0; return vals.map((v) => { acc += v; const r = Math.round(acc + 1e-9), out = r - ant; ant = r; return out; }); };
@@ -2339,22 +2339,32 @@ function capacidadeSemana(seg, cfg, escala = {}, blocosInt = blocosInternato(cfg
     const f = fatorCarga(seg, cfg), fl = flashPorDia(cfg), mpp = Math.max(1, cfg.minPorPonto);
     // sem internato nem marcas na semana: a capacidade fixa, espalhada igualmente pelos 7 dias
     const fixa = dias.every((d) => !d.bloco && !d.marca);
-    const total = repartir(dias.map((d) => d.min * f));
-    const flashDia = dias.map((d, i) => (d.bloco && total[i] > 0 ? Math.min(total[i], fl) : 0));
-    let cap, plano;
-    if (fixa) {
-        cap = Math.max(3, Math.round(cfg.pontosSemana * f));
-        plano = repartir(dias.map(() => (cap * mpp) / 7));
-    }
-    else {
-        plano = total.map((t, i) => t - flashDia[i]);
-        cap = Math.floor(plano.reduce((s, x) => s + x, 0) / mpp + 1e-9);
-    }
+    const capFixa = Math.max(3, Math.round(cfg.pontosSemana * f));
+    // total: o tempo de estudo de cada dia (na semana fixa, os pontos da semana em minutos)
+    const total = fixa ? repartir(dias.map(() => (capFixa * mpp) / 7)) : repartir(dias.map((d) => d.min * f));
+    // os flashcards fora das revisões saem de todo dia com tempo (internato ou não): a carga do dia cabe no tempo dele
+    const flashDia = total.map((t) => (t > 0 ? Math.min(t, fl) : 0));
+    const plano = total.map((t, i) => t - flashDia[i]);
     const minutos = plano.reduce((s, x) => s + x, 0);
+    const cap = fixa && !fl ? capFixa : Math.floor(minutos / mpp + 1e-9);
     return { dias, cap, f, fixa, total, plano, flashDia, flash: fl, flashDesc: flashDia.some((x) => x > 0), minutos,
         provisoria: dias.some((d) => d.provisorio) };
 }
 const minutosItem = (it, cfg) => Math.round((it.peso || 0) * cfg.minPorPonto);
+// tempo já feito na semana em andamento: hojeMin, os minutos feitos hoje (itens concluídos hoje, sem as partes de dias
+// anteriores, e partes feitas hoje); partes, os minutos já feitos de cada item ainda aberto (de qualquer dia)
+function tempoFeito(reg, cfg, hoje) {
+    const s = reg || {}, feitos = new Set(s.feitos || []), quando = s.dia || {}, parcial = s.parcial || {};
+    const parteAntes = (id) => Object.entries(parcial[id] || {}).reduce((a, [d, m]) => a + (d !== hoje ? Number(m) || 0 : 0), 0);
+    const abertos = Object.keys(parcial).filter((id) => !feitos.has(id));
+    const hojeMin = (s.planejados || []).filter((p) => feitos.has(p.id) && quando[p.id] === hoje)
+        .reduce((a, p) => a + Math.max(0, Math.round((p.peso || 0) * cfg.minPorPonto) - parteAntes(p.id)), 0)
+        + abertos.reduce((a, id) => a + (Number((parcial[id] || {})[hoje]) || 0), 0);
+    const partes = {};
+    abertos.forEach((id) => { const m = Object.values(parcial[id] || {}).reduce((x, v) => x + (Number(v) || 0), 0); if (m > 0)
+        partes[id] = m; });
+    return { hojeMin, partes };
+}
 // Plano do dia: distribui o que falta da meta da semana pelos dias que restam, sem passar dos minutos de cada um.
 // Cada item vai para o primeiro dia em que cabe; as questões pós-aula, nunca antes da própria aula. Item maior que o
 // tempo livre de qualquer dia (uma aula de 1 h 30 em dias de 1 h 09) é dividido em partes pelos dias seguintes, para
@@ -2367,13 +2377,10 @@ function planoDosDias(sem, cfg, escala, hoje, regSemana) {
     const blocosInt = blocosInternato(cfg);
     const fim = addDays(sem.seg, 6), c = capacidadeSemana(sem.seg, cfg, escala, blocosInt);
     const s = regSemana || { planejados: [], feitos: [], dia: {} };
-    const feitos = new Set(s.feitos || []), quando = s.dia || {}, parcial = s.parcial || {};
+    const feitos = new Set(s.feitos || []), parcial = s.parcial || {};
     // partes já feitas de um item dividido (minutos, por data): o que foi feito antes de hoje não conta no dia de hoje
-    const parteAntes = (id) => Object.entries(parcial[id] || {}).reduce((a, [d, m]) => a + (d !== hoje ? Number(m) || 0 : 0), 0);
     const parteFeita = (id) => Object.values(parcial[id] || {}).reduce((a, m) => a + (Number(m) || 0), 0);
-    const feitoHoje = (s.planejados || []).filter((p) => feitos.has(p.id) && quando[p.id] === hoje)
-        .reduce((a, p) => a + Math.max(0, Math.round((p.peso || 0) * cfg.minPorPonto) - parteAntes(p.id)), 0)
-        + Object.keys(parcial).filter((id) => !feitos.has(id)).reduce((a, id) => a + (Number((parcial[id] || {})[hoje]) || 0), 0);
+    const feitoHoje = tempoFeito(s, cfg, hoje).hojeMin;
     const dias = [];
     for (let d = hoje < sem.seg ? sem.seg : hoje; d <= fim; d = addDays(d, 1)) {
         // cap: minutos do dia para os itens do plano (já sem os flashcards, nos dias do internato); total: o tempo do dia
@@ -2556,7 +2563,7 @@ function construir(blocos, bonus, cfg, hoje, adiados, fora = new Set(), bonusAdi
         while (semanas.length <= i) {
             const seg = addDays(seg0, 7 * semanas.length);
             const c = capacidadeSemana(seg, cfg, escala, blocosInt), f = c.f;
-            semanas.push({ seg, cap: c.cap, fator: f, minutos: c.minutos, provisoria: c.provisoria, fixa: c.fixa, flash: c.flash, flashDesc: c.flashDesc,
+            semanas.push({ seg, cap: c.cap, fator: f, minutos: c.minutos, plano: c.plano, provisoria: c.provisoria, fixa: c.fixa, flash: c.flash, flashDesc: c.flashDesc,
                 maxRev: Math.max(1, Math.round(cfg.maxRevisoes * f)), maxBns: Math.max(1, Math.round(cfg.maxBonus * f)),
                 itens: [], pontos: 0, pAdi: 0, nRev: 0, nBns: 0 });
         }
@@ -2568,6 +2575,15 @@ function construir(blocos, bonus, cfg, hoje, adiados, fora = new Set(), bonusAdi
         s0.nRev = jaFeito.nRev;
         s0.nBns = jaFeito.nBns;
         s0.feito = jaFeito.pontos;
+        // 2.9.2: a semana em andamento conta só o tempo dos dias que restam (de hoje em diante, menos o já feito hoje), mais
+        // o já feito: dias que passaram sem estudo não seguram na meta o que já não cabe nos dias seguintes. Nunca acima da
+        // capacidade da semana. As partes já feitas dos itens começados contam a favor deles (ver 1º-c).
+        if (jaFeito.hojeMin !== undefined) {
+            const k = Math.max(0, Math.min(7, diffDays(seg0, hoje)));
+            s0.capCheia = s0.cap;
+            s0.restaMin = Math.max(0, s0.plano.slice(k).reduce((a, x) => a + x, 0) - jaFeito.hojeMin);
+            s0.cap = Math.min(s0.capCheia, jaFeito.pontos + Math.floor(s0.restaMin / Math.max(1, cfg.minPorPonto) + 1e-9));
+        }
     }
     const semanaDe = (data) => Math.max(0, Math.floor(diffDays(seg0, sabado(data)) / 7));
     const colocar = (it, i, adi, fixavel = podeFixar(it)) => {
@@ -2583,16 +2599,25 @@ function construir(blocos, bonus, cfg, hoje, adiados, fora = new Set(), bonusAdi
             b.nBns++;
         return i;
     };
-    // semana sem nenhum minuto (só dias sem estudo) não recebe nada; as aulas da própria semana entram mesmo assim
-    const cabe = (b, it, adi) => b.cap > 0 && ((b.pontos === 0 && !b.itens.length) || b.pontos + it.peso <= b.cap + 0.01)
+    // semana sem nenhum minuto (só dias sem estudo) não recebe nada; as aulas da própria semana entram mesmo assim.
+    // O item só entra se couber inteiro na capacidade (2.9.2: antes, o primeiro item de uma semana vazia entrava mesmo
+    // maior que ela, e a meta passava do tempo dos dias)
+    const cabe = (b, it, adi) => b.cap > 0 && b.pontos + it.peso <= b.cap + 0.01
         // metas adiadas: até o teto da semana, mas sempre ao menos uma (uma aula de 5 pts nunca fica sem lugar)
         && (!adi || b.pAdi === 0 || b.pAdi + it.peso <= b.cap * cfg.tetoAdiado + 0.01)
         && (it.tipo !== "revisao" || b.nRev < b.maxRev) && (it.tipo !== "bonus" || b.nBns < b.maxBns);
+    const LIMITE = 400;
     const por = (it, iMin, adi, fixavel) => {
-        let i = iMin;
-        while (!cabe(bucket(i), it, adi) && i < iMin + 400)
-            i++;
-        return colocar(it, i, adi, fixavel);
+        for (let i = iMin; i < iMin + LIMITE; i++)
+            if (cabe(bucket(i), it, adi))
+                return colocar(it, i, adi, fixavel);
+        // nenhuma semana tem capacidade para o item inteiro (todas menores que ele): a primeira semana vazia com tempo
+        for (let i = iMin; i < semanas.length; i++) {
+            const b = semanas[i];
+            if (b.cap > 0 && !b.itens.length && b.pontos === 0)
+                return colocar(it, i, adi, fixavel);
+        }
+        return colocar(it, iMin, adi, fixavel);
     };
     const janela = Math.max(1, cfg.janelaRedistribuicao);
     // questões pós-aula nunca aparecem antes da semana da própria aula, mesmo que ela tenha sido vista antes
@@ -2633,7 +2658,29 @@ function construir(blocos, bonus, cfg, hoje, adiados, fora = new Set(), bonusAdi
         pares.forEach(([q, iAula]) => { if (iAula === 0 && manter.has(q.id) && podeFixar(q))
             fixaAgora(q); });
     }
-    const livre = (it) => !fixados.has(it.id);
+    const postos = new Set(); // já colocados antes da hora (itens começados, 1º-c)
+    const livre = (it) => !fixados.has(it.id) && !postos.has(it.id);
+    // 1º-c) semana em andamento: um item começado (partes já feitas) só precisa do que falta dele. As partes contam a favor
+    // do tempo que resta, e os começados entram antes das demais pendências, se couberem (senão, sem crédito)
+    if (s0.restaMin !== undefined) {
+        const partes = (jaFeito && jaFeito.partes) || {}, mpp = Math.max(1, cfg.minPorPonto);
+        const capCom = (c) => Math.min(s0.capCheia, s0.feito + Math.floor((s0.restaMin + c) / mpp + 1e-9));
+        let credito = s0.itens.reduce((a, i) => a + (partes[i.id] || 0), 0); // aulas da semana e mantidos já começados
+        s0.cap = capCom(credito);
+        const jaPostos = new Set(semanas.flatMap((s) => s.itens.map((x) => x.id))); // aulas da semana já têm lugar
+        todos.filter((i) => partes[i.id] && livre(i) && min0(i) === 0 && !jaPostos.has(i.id))
+            .sort((x, y) => partes[y.id] - partes[x.id]).forEach((i) => {
+            const cap = capCom(credito + partes[i.id]);
+            if (s0.pontos + i.peso > cap + 0.01 || (i.tipo === "revisao" && s0.nRev >= s0.maxRev) || (i.tipo === "bonus" && s0.nBns >= s0.maxBns))
+                return;
+            credito += partes[i.id];
+            s0.cap = cap;
+            postos.add(i.id);
+            colocar(i, 0, i.adiado > 0);
+            if (i.par)
+                pares.push([i.par, 0]);
+        });
+    }
     // 2º) aulas atrasadas de semanas anteriores, que disputam espaço como as demais pendências
     [...adiada.filter((it) => it.tipo === "aula" && !naPropriaSemana(it)), ...fAulas.filter((a) => !naPropriaSemana(a))]
         .filter(livre).forEach((a) => { const i = por(a, min0(a), !!a.adiado); if (a.par)
@@ -2647,6 +2694,8 @@ function construir(blocos, bonus, cfg, hoje, adiados, fora = new Set(), bonusAdi
     // 4º) as questões das aulas novas, a partir da semana em que a aula acontece
     pares.filter(([q]) => livre(q)).forEach(([q, iAula]) => por(q, Math.max(min0(q), iAula), q.adiado > 0));
     fBonus.filter(livre).forEach((b) => por(b, min0(b), false));
+    if (s0.capCheia !== undefined && s0.cap < s0.capCheia)
+        s0.capSemana = s0.capCheia;
     const ordem = { aula: 0, questoes: 1, revisao: 2, bonus: 3 };
     semanas.forEach((s) => s.itens.sort((a, b) => b.adiado - a.adiado || ordem[a.tipo] - ordem[b.tipo]
         || Number(a.semana) - Number(b.semana)));
@@ -4240,8 +4289,8 @@ function App() {
     const jaFeito = useMemo(() => {
         const f = new Set(regAtual ? regAtual.feitos : []), l = regAtual ? regAtual.planejados.filter((p) => f.has(p.id)) : [];
         return { pontos: l.reduce((a, p) => a + (p.peso || 0), 0), nRev: l.filter((p) => p.tipo === "revisao").length,
-            nBns: l.filter((p) => p.tipo === "bonus").length };
-    }, [regAtual]);
+            nBns: l.filter((p) => p.tipo === "bonus").length, ...tempoFeito(regAtual, cfg, hoje) };
+    }, [regAtual, cfg.minPorPonto, hoje]);
     const manterSet = useMemo(() => new Set((regAtual && regAtual.manter) || []), [regAtual]);
     // roteiros dos rodízios: a cópia guardada (ou a reserva embutida) já na abertura; o arquivo do repositório é buscado ao
     // abrir, ao voltar ao app (no máximo a cada 10 min) e quando a rede volta
@@ -5429,34 +5478,53 @@ function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, partes = n
         setCfg && React.createElement(CartaoRodizio, { cfg: cfg, setCfg: setCfg, hoje: hoje, roteiros: roteiros }),
         React.createElement(TrocaBonus, { itens: todosItens.filter((i) => i.tipo === "bonus"), aberto: trocaAberta, setAberto: setTrocaAberta, trocar: trocarBonus, manter: manterBonus, perguntado: !!s.bonusPerguntado }),
         sem && sem.pontos > sem.cap && (React.createElement("div", { style: { marginTop: 14 } },
-            React.createElement(Aviso, null, sem.itens.some((i) => i.fixado)
+            React.createElement(Aviso, null, (sem.feito || 0) >= sem.cap && !sem.itens.length
                 ? React.createElement(React.Fragment, null,
-                    "As aulas da semana e os assuntos que voc\u00EA manteve somam ",
-                    sem.pontos,
-                    " pontos, acima da capacidade de ",
+                    "O que voc\u00EA j\u00E1 fez nesta semana (",
+                    sem.feito,
+                    " pontos) chegou ao que cabe nela (",
                     sem.cap,
-                    ". Eles ficam na semana; o resto foi adiado.")
-                : React.createElement(React.Fragment, null,
-                    "As aulas desta semana ocupam ",
-                    sem.pontos,
-                    " pontos, acima da capacidade de ",
-                    sem.cap,
-                    ". Elas t\u00EAm prioridade e ficam na semana; o resto foi adiado. Se isso se repetir, aumente a capacidade em Dados.")))),
+                    "). O que faltava foi para as pr\u00F3ximas semanas.")
+                : sem.itens.some((i) => i.fixado)
+                    ? React.createElement(React.Fragment, null,
+                        "As aulas da semana e os assuntos que voc\u00EA manteve somam ",
+                        sem.pontos,
+                        " pontos, acima da capacidade de ",
+                        sem.cap,
+                        ". Eles ficam na semana; o resto foi adiado.")
+                    : sem.capSemana !== undefined
+                        ? React.createElement(React.Fragment, null,
+                            "As aulas desta semana",
+                            sem.feito ? ", com o que você já fez," : "",
+                            " somam ",
+                            sem.pontos,
+                            " pontos, acima dos ",
+                            sem.cap,
+                            " que cabem nos dias que restam. Elas t\u00EAm prioridade e ficam na semana; o resto foi para as pr\u00F3ximas.")
+                        : React.createElement(React.Fragment, null,
+                            "As aulas desta semana ocupam ",
+                            sem.pontos,
+                            " pontos, acima da capacidade de ",
+                            sem.cap,
+                            ". Elas t\u00EAm prioridade e ficam na semana; o resto foi adiado. Se isso se repetir, aumente a capacidade em Dados.")))),
         React.createElement(SecaoTitulo, { texto: `Meta da semana · ${feitoPts} de ${metaPts} pontos${sem && sem.fator < 1 ? ` · carga reduzida ${Math.round((1 - sem.fator) * 100)}%` : ""}` }),
-        s.meta0 !== undefined && s.meta0 !== metaPts && (React.createElement("div", { style: { ...nota(-4), marginBottom: 8 } },
-            "Meta no in\u00EDcio da semana: ",
-            s.meta0,
-            " pontos; ajustada para ",
-            metaPts,
-            sem && sem.provisoria ? " (escala do mês ainda estimada)" : "",
-            ".")),
-        sem && sem.minutos > 0 && !sem.fixa && (React.createElement("div", { style: { ...nota(-4), marginBottom: 8 } },
-            fmtMin(sem.minutos),
-            " para o plano nesta semana",
+        (() => {
+            // a meta da semana em andamento acompanha o tempo dos dias que restam (2.9.2)
+            const resto = sem && sem.capSemana !== undefined, mudou = s.meta0 !== undefined && s.meta0 !== metaPts;
+            if (!mudou && !resto)
+                return null;
+            return React.createElement("div", { style: { ...nota(-4), marginBottom: 8 } },
+                mudou ? `Meta no início da semana: ${s.meta0} pontos; ajustada para ${metaPts}` : `A semana inteira teria tempo para ${sem.capSemana} pontos`,
+                resto ? (mudou ? " pelo tempo dos dias que restam" : "; a meta usa só o tempo dos dias que restam") : "",
+                sem && sem.provisoria ? " (escala do mês ainda estimada)" : "",
+                resto ? ". O resto vai para as próximas semanas" : "",
+                ".");
+        })(),
+        sem && sem.minutos > 0 && (!sem.fixa || sem.flashDesc || sem.capSemana !== undefined) && (React.createElement("div", { style: { ...nota(-4), marginBottom: 8 } },
+            sem.capSemana !== undefined ? `${fmtMin(sem.restaMin)} para o plano nos dias que restam` : `${fmtMin(sem.minutos)} para o plano nesta semana`,
             sem.flashDesc ? `, já descontados ~${fmtMin(sem.flash)} por dia de estudo para os flashcards fora das revisões (média prevista, revista a cada semana)` : "",
             sem.provisoria ? "; parte estimada até a escala do mês" : "",
             ".")),
-        sem && sem.fixa && cfgCartoes(cfg).ativo && (React.createElement("div", { style: { ...nota(-4), marginBottom: 8 } }, "Fora do internato a meta \u00E9 de pontos fixos; os flashcards fora das revis\u00F5es do plano ficam al\u00E9m dela.")),
         deHoje && itens.length > 0 && React.createElement("div", { style: { ...nota(-2), marginBottom: 4 } }, "Restante da meta, com o dia sugerido para cada item:"),
         abrirManter && React.createElement("button", { onClick: abrirManter, style: { border: "none", background: "none", padding: 0, margin: "-3px 0 6px",
                 cursor: "pointer", color: C.acento, fontSize: 12.5, fontFamily: SANS } }, (() => {
@@ -6357,9 +6425,9 @@ function Dados({ estado, aplicarEstado, setCfg, setBlocos, setAdiados, plano, ho
             cfgCartoes(cfg).ativo && (React.createElement("div", { style: { fontSize: 12, color: C.ink2, marginTop: 8, lineHeight: 1.6 } },
                 "Flashcards fora das revis\u00F5es do plano: ~",
                 fmtMin(flashPorDia(cfg)),
-                " por dia (m\u00E9dia prevista dos pr\u00F3ximos 7 dias, revista uma vez por semana). ",
-                cfg.internato ? "Nos dias do internato, saem do tempo do dia na meta da semana e no plano do dia." : "",
-                " Fora do internato, ficam al\u00E9m dos pontos fixos.",
+                " por dia (m\u00E9dia prevista dos pr\u00F3ximos 7 dias, revista uma vez por semana). Saem do tempo de cada dia, na meta da semana e no plano do dia",
+                cfg.internato ? ", também fora do internato" : "",
+                ": os pontos por semana s\u00E3o o tempo total de estudo, com os flashcards dentro dele.",
                 " ",
                 React.createElement("button", { style: { border: "none", background: "none", padding: 0, cursor: "pointer", color: C.acento, fontSize: 12, fontFamily: SANS }, onClick: () => setCfg((c) => ({ ...c, cartoes: { ...cfgCartoes(c), flashSemana: null } })) }, "recalcular agora")))),
         React.createElement(Secao, { titulo: "Horizonte do planejamento", resumo: `carga cheia até ${fmt(cfg.fimPrimario)}` },
