@@ -1,15 +1,20 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // cada pessoa lê e grava apenas os próprios dados
+    // Só a conta do dono do app lê e grava. Contas criadas por outras pessoas (o app permite criar conta) não leem nem
+    // gravam nada. O id é o mesmo do arquivo <id>.bin no ramo "avaliacoes" do repositório; quem copiar o app troca
+    // pelo próprio id (Firebase › Authentication › Users, coluna "User UID").
+    function dono(uid) {
+      return request.auth != null && request.auth.uid == uid && uid == "Af1PDCjuZYP8qil61xiktu1x8tY2";
+    }
     match /usuarios/{uid}/{documento=**} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+      allow read, write: if dono(uid);
     }
     // relatório de avaliações dos flashcards para o Claude: cifrado com a chave dos lotes, então a leitura pode ser
-    // pública (a automação do GitHub copia sem login); só o dono grava o próprio documento
+    // pública (a automação do GitHub copia sem login); só o dono grava, e só o próprio documento
     match /avaliacoes_claude/{uid} {
       allow read: if true;
-      allow write: if request.auth != null && request.auth.uid == uid
+      allow write: if dono(uid)
         && request.resource.data.keys().hasOnly(["dados", "total", "atualizadoEm"])
         && request.resource.data.dados is bytes && request.resource.data.dados.size() < 950000;
     }

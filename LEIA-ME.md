@@ -16,7 +16,9 @@ e **instalação nos aparelhos**.
 3. **Criação → Firestore Database → Criar banco de dados.**
    Local: `southamerica-east1 (São Paulo)`. Modo: **produção**.
 4. Na aba **Regras** do Firestore, apague o conteúdo, cole o do arquivo `firestore.rules` e clique em **Publicar**.
-   Isso garante que cada conta só enxergue os próprios dados.
+   Desde 23/12/2026 as regras liberam só a conta do dono (o id está no arquivo): contas que outras pessoas criarem
+   pelo app não leem nem gravam nada. Quem copiar o app troca o id pelo da própria conta (Authentication › Users,
+   coluna "User UID"), depois de entrar uma vez no app.
 5. Clique na engrenagem → **Configurações do projeto** → em **Seus apps**, clique no ícone **Web `</>`**.
    Registre o app com qualquer apelido (não marque Firebase Hosting).
    Copie o bloco `firebaseConfig = { ... }` que aparece.
