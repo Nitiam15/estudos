@@ -3,6 +3,11 @@
 //
 //   node .github/publicar_lotes.mjs --pasta <arquivos baixados> --sha <lista sha256> --chave <arquivo da chave>
 //        [--publicar --mensagem "Lotes do Claude dd/mm: ..."] [--aceitar-alertas]
+//   node .github/publicar_lotes.mjs --pacote <lotes-AAAA-MM-DD.tar> --sha <uma linha: sha256 do .tar> --chave ...
+//
+// Pacote (desde 23/12/2026): um .tar simples (tar --format=ustar -cf pacote.tar indice.bin 07-go.bin ...) com só
+// arquivos comuns de nome de lote, sem pastas. A lista sha256 tem uma linha só, a do .tar; conferido o .tar, os
+// arquivos de dentro seguem as mesmas conferências da pasta.
 //
 // Sem --publicar só confere e imprime o resumo. Com --publicar, copia para lotes/ só os arquivos da lista, confere o
 // git status, faz commit e push no main. Erros bloqueiam sempre; alertas (GUID removido ou posição mudada) só passam
@@ -12,6 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
+import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -28,24 +34,57 @@ const git = (...a) => gitBruto(...a).trim();
 // arquivos alterados ou novos no clone (git status --porcelain: "XY caminho")
 const alterados = () => gitBruto('status', '--porcelain', '--untracked-files=all').split('\n').filter(Boolean).map((l) => l.slice(3));
 
-const pasta = opt('--pasta'), shaArq = opt('--sha'), chaveArq = opt('--chave');
-if (!pasta || !shaArq || !chaveArq) { resumo.erros.push('uso: --pasta, --sha e --chave são obrigatórios'); sair(1); }
+const pacote = opt('--pacote'), shaArq = opt('--sha'), chaveArq = opt('--chave');
+let pasta = opt('--pasta');
+if ((!pasta === !pacote) || !shaArq || !chaveArq) { resumo.erros.push('uso: --pasta ou --pacote (um dos dois), --sha e --chave são obrigatórios'); sair(1); }
 const chaveTxt = fs.readFileSync(chaveArq, 'utf8').trim();
 if (chaveTxt.length < 16) { resumo.erros.push('chave vazia ou curta demais'); sair(1); }
 const chave = crypto.pbkdf2Sync(chaveTxt, 'estudos-lotes-v1', 200000, 32, 'sha256');
 
 // 1. lista sha256 ("<hash>  <arquivo>"), só nomes simples de lotes/
-const lista = fs.readFileSync(shaArq, 'utf8').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+const NOME_LOTE = /^(indice|\d\d-[a-z0-9-]+)\.bin$/;
+const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+let lista = fs.readFileSync(shaArq, 'utf8').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
   const m = /^([0-9a-f]{64})\s+\*?(\S+)$/.exec(l); if (!m) { resumo.erros.push('linha inválida na lista sha256: ' + l); return null; } return { sha: m[1], nome: m[2] };
 }).filter(Boolean);
-lista.forEach(({ nome }) => { if (!/^(indice|\d\d-[a-z0-9-]+)\.bin$/.test(nome)) resumo.erros.push('nome fora do padrão de lotes/: ' + nome); });
+if (resumo.erros.length) sair(2);
+// pacote: confere o SHA-256 do .tar e extrai, sem pastas nem ligações, só nomes de lote, para uma pasta temporária
+const extrairTar = (buf) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lotes-pacote-')), nomes = [];
+  for (let p = 0; p + 512 <= buf.length;) {
+    const h = buf.subarray(p, p + 512);
+    if (h.every((x) => x === 0)) break;
+    const campo = (i, n) => h.subarray(i, i + n).toString('latin1').replace(/\0[\s\S]*$/, '');
+    let soma = 0; for (let i = 0; i < 512; i++) soma += i >= 148 && i < 156 ? 32 : h[i];
+    if (soma !== parseInt(campo(148, 8).trim(), 8)) throw new Error('cabeçalho do .tar corrompido');
+    const nome = campo(0, 100).replace(/^\.\//, ''), tipo = String.fromCharCode(h[156]), tam = parseInt(campo(124, 12).trim() || '0', 8);
+    if (!Number.isSafeInteger(tam) || tam < 0) throw new Error('tamanho inválido no .tar');
+    const ini = p + 512; p = ini + Math.ceil(tam / 512) * 512;
+    if (ini + tam > buf.length) throw new Error('.tar cortado no meio');
+    if (tipo !== '0' && tipo !== '\0') throw new Error(`entrada que não é arquivo comum no .tar (${nome || '?'}, tipo ${tipo}); use tar --format=ustar só com os .bin`);
+    if (campo(345, 155) || !NOME_LOTE.test(nome)) throw new Error('nome fora do padrão de lotes/ no .tar: ' + (campo(345, 155) ? campo(345, 155) + '/' : '') + nome);
+    if (nomes.includes(nome)) throw new Error('arquivo repetido no .tar: ' + nome);
+    fs.writeFileSync(path.join(dir, nome), buf.subarray(ini, ini + tam)); nomes.push(nome);
+  }
+  return { dir, nomes };
+};
+if (pacote) {
+  const nomePac = path.basename(pacote);
+  if (lista.length !== 1 || lista[0].nome !== nomePac) { resumo.erros.push(`com --pacote, a lista sha256 tem uma linha só, a de ${nomePac}`); sair(2); }
+  if (!fs.existsSync(pacote)) { resumo.erros.push('falta o pacote ' + nomePac); sair(2); }
+  const buf = fs.readFileSync(pacote);
+  if (sha256(buf) !== lista[0].sha) { resumo.erros.push('SHA-256 não confere: ' + nomePac); sair(2); }
+  try { const x = extrairTar(buf); pasta = x.dir; lista = x.nomes.map((nome) => ({ nome, sha: sha256(fs.readFileSync(path.join(x.dir, nome))) })); }
+  catch (e) { resumo.erros.push(e.message); sair(2); }
+  resumo.pacote = { arquivo: nomePac, arquivos: lista.length };
+}
+lista.forEach(({ nome }) => { if (!NOME_LOTE.test(nome)) resumo.erros.push('nome fora do padrão de lotes/: ' + nome); });
 if (!lista.length) resumo.erros.push('lista sha256 vazia');
 if (resumo.erros.length) sair(2);
 for (const { sha, nome } of lista) {
   const arq = path.join(pasta, nome);
   if (!fs.existsSync(arq)) { resumo.erros.push('falta o arquivo ' + nome); continue; }
-  const h = crypto.createHash('sha256').update(fs.readFileSync(arq)).digest('hex');
-  if (h !== sha) resumo.erros.push(`SHA-256 não confere: ${nome}`);
+  if (sha256(fs.readFileSync(arq)) !== sha) resumo.erros.push(`SHA-256 não confere: ${nome}`);
 }
 if (resumo.erros.length) sair(2);
 
