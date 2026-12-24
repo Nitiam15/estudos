@@ -228,6 +228,16 @@ Lotes do Claude, com a lista recolhida; fontes mínimas maiores e rótulos do gr
 só locais (os cartões), nada de objetos ou formulários externos. Um HTML de cartão que escapasse da limpeza não conseguiria
 rodar script nem chamar outro site.
 
+**Explicações atrás do "i" (3.0.1).** Na Semana, a meta mostra só os números (meta ajustada, tempo para o plano nos
+dias que restam); a explicação de como a meta é calculada (dias que restam, flashcards descontados, escala estimada)
+abre no "i" ao lado. No gráfico de pontos, a frase sobre as cores também foi para um "i"; as legendas continuam à
+vista. A abertura da Semana ficou com cerca de 60 palavras fixas a menos. No **Mapa**, cada semana fica numa linha
+(temas e porcentagem) e abre com um toque; a semana atual começa aberta, e as que estão a mais de 2 semanas à frente
+ficam num botão (a aba caiu de cerca de 6 telas de altura para 3). No **Bônus**, a fila prioritária mostra as 8
+primeiras (as outras num botão) e as explicações das estrelas vão para um "i" (de 3 telas para pouco mais de 1). O
+**leitor do Anki** (sql.js, 650 KB) deixou de ser baixado a cada versão: vem no primeiro uso e fica guardado num
+cache próprio, que sobrevive às atualizações (trocar `LEITOR` no `sw.js` quando esses arquivos mudarem).
+
 **Meta da semana × dias (2.9.2).** Um item só entra numa semana se couber inteiro na capacidade dela (antes, o primeiro
 item de uma semana vazia entrava mesmo maior que ela). A semana em andamento conta só o tempo dos dias que restam (de
 hoje em diante, menos o já feito hoje) mais o que já foi feito: se dias passam sem estudo, sai da meta o que não cabe

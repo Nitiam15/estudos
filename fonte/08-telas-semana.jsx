@@ -433,6 +433,7 @@ const pctAcerto = (r) => (r && r.feitas ? Math.round((100 * r.acertos) / r.feita
 function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, partes = null, anki, trocarBonus, manterBonus, bonusAdiado, abrirManter, leitorAnki,
   dias = [], hoje, questoes = {}, registrarQuestoes, irParaEscala, flash = null, setCfg, roteiros }) {
   const [trocaAberta, setTrocaAberta] = useState(false);
+  const [infoMeta, setInfoMeta] = useState(false);
   const s = registro[segAtual] || { planejados: [], feitos: [] };
   const feitos = new Set(s.feitos);
   const todosItens = (plano.semanas[0]?.itens || []).filter((i) => !feitos.has(i.id));
@@ -482,18 +483,23 @@ function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, partes = n
       <SecaoTitulo texto={`Meta da semana · ${feitoPts} de ${metaPts} pontos${
         sem && sem.fator < 1 ? ` · carga reduzida ${Math.round((1 - sem.fator) * 100)}%` : ""}`} />
       {(() => {
-        // a meta da semana em andamento acompanha o tempo dos dias que restam (2.9.2)
+        // a meta da semana em andamento acompanha o tempo dos dias que restam (2.9.2); os números ficam à vista e a
+        // explicação, atrás do "i" (3.0.1)
         const resto = sem && sem.capSemana !== undefined, mudou = s.meta0 !== undefined && s.meta0 !== metaPts;
-        if (!mudou && !resto) return null;
+        const tempo = sem && sem.minutos > 0 && (!sem.fixa || sem.flashDesc || resto);
+        const linha = [mudou && `Meta ajustada de ${s.meta0} para ${metaPts} pontos`,
+          tempo && (resto ? `${fmtMin(sem.restaMin)} para o plano nos dias que restam` : `${fmtMin(sem.minutos)} para o plano nesta semana`)].filter(Boolean);
+        const explica = [resto && `Na semana em andamento, a meta usa só o tempo dos dias que restam${mudou ? "" : ` (a semana inteira teria tempo para ${sem.capSemana} pontos)`}; o que não cabe vai para as próximas semanas.`,
+          mudou && !resto && `No início da semana a meta era de ${s.meta0} pontos.`,
+          tempo && sem.flashDesc && `Do tempo de estudo, já estão descontados ~${fmtMin(sem.flash)} por dia para os flashcards fora das revisões (média prevista, revista a cada semana).`,
+          sem && sem.provisoria && "Parte do tempo é estimada até a escala do mês sair."].filter(Boolean);
+        if (!linha.length) return null;
         return <div style={{ ...nota(-4), marginBottom: 8 }}>
-          {mudou ? `Meta no início da semana: ${s.meta0} pontos; ajustada para ${metaPts}` : `A semana inteira teria tempo para ${sem.capSemana} pontos`}
-          {resto ? (mudou ? " pelo tempo dos dias que restam" : "; a meta usa só o tempo dos dias que restam") : ""}
-          {sem && sem.provisoria ? " (escala do mês ainda estimada)" : ""}{resto ? ". O resto vai para as próximas semanas" : ""}.</div>;
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}><span style={{ flex: 1 }}>{linha.join(" · ")}{sem && sem.provisoria ? " (estimado)" : ""}</span>
+            {explica.length > 0 && <BotaoInfo aberto={infoMeta} alternar={() => setInfoMeta(!infoMeta)} rotulo="Como a meta é calculada" />}</div>
+          {infoMeta && explica.length > 0 && <div style={{ marginTop: 6, paddingLeft: 10, borderLeft: `2px solid ${C.line}` }}>{explica.join(" ")}</div>}
+        </div>;
       })()}
-      {sem && sem.minutos > 0 && (!sem.fixa || sem.flashDesc || sem.capSemana !== undefined) && (
-        <div style={{ ...nota(-4), marginBottom: 8 }}>{sem.capSemana !== undefined ? `${fmtMin(sem.restaMin)} para o plano nos dias que restam` : `${fmtMin(sem.minutos)} para o plano nesta semana`}
-          {sem.flashDesc ? `, já descontados ~${fmtMin(sem.flash)} por dia de estudo para os flashcards fora das revisões (média prevista, revista a cada semana)` : ""}
-          {sem.provisoria ? "; parte estimada até a escala do mês" : ""}.</div>)}
       {deHoje && itens.length > 0 && <div style={{ ...nota(-2), marginBottom: 4 }}>Restante da meta, com o dia sugerido para cada item:</div>}
       {abrirManter && <button onClick={abrirManter} style={{ border: "none", background: "none", padding: "11px 0", margin: "-14px 0 -5px",
         cursor: "pointer", color: C.acento, fontSize: 12.5, fontFamily: SANS, display: "block", textAlign: "left" }}>

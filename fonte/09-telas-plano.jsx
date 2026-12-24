@@ -1,5 +1,6 @@
 /* ---------- GRÁFICO ---------- */
 function Grafico({ registro, segAtual, plano }) {
+  const [info, setInfo] = useState(false);
   const pts = (arr) => arr.reduce((a, p) => a + (p.peso || 0), 0);
   const dados = [];
   Object.keys(registro).sort().forEach((k) => {
@@ -49,15 +50,16 @@ function Grafico({ registro, segAtual, plano }) {
           </g>);
         })}
       </svg>
-      <div style={{ display: "flex", gap: 14, marginTop: 9, fontSize: 12, color: C.ink2, flexWrap: "wrap" }}>
+      <div style={{ display: "flex", gap: 14, marginTop: 9, fontSize: 12, color: C.ink2, flexWrap: "wrap", alignItems: "center" }}>
         <Leg cor={C.cumprido} t={`${totFeitos} cumpridos`} />
         <Leg cor={C.falta} t={`${totFalta} não cumpridos`} />
         <Leg contorno t={`${totPend} em aberto · ${totPrev} previstos`} />
+        <span style={{ marginLeft: "auto" }}><BotaoInfo aberto={info} alternar={() => setInfo(!info)} rotulo="Como ler o gráfico" /></span>
       </div>
-      <div style={{ fontSize: 12, color: C.ink2, marginTop: 7, lineHeight: 1.45 }}>
+      {info && <div style={{ fontSize: 12, color: C.ink2, marginTop: 7, lineHeight: 1.45 }}>
         Verde é o cumprido; vermelho, o que ficou por fazer em semanas já fechadas; a parte só com contorno ainda está por fazer.
         Contorno tracejado marca carga reduzida.
-      </div>
+      </div>}
     </div>
   );
 }
@@ -169,8 +171,11 @@ function PlanoSemanal({ plano, segAtual, cfg, escala = {}, hoje, marcarDia, conf
 }
 
 /* ---------- BÔNUS ---------- */
+const BONUS_VISIVEIS = 8;   // da fila prioritária, as primeiras à vista (3.0.1); o resto num toque
 function Bonus({ bonus, cfg, setCfg, toggle }) {
   const [verTudo, setVerTudo] = useState(false);
+  const [verFila, setVerFila] = useState(false);
+  const [info, setInfo] = useState(false);
   const peso = (x) => pesoBonus(x, cfg);
   const ord = (a, b) => peso(b) - peso(a) || Number(a.semana) - Number(b.semana);
   const pend = bonus.filter((x) => !x.feito && peso(x) >= 2).sort(ord);
@@ -185,13 +190,18 @@ function Bonus({ bonus, cfg, setCfg, toggle }) {
           {[["usp", "USP-SP"], ["unifesp", "Unifesp"], ["ambas", "Ambas"]].map(([k, l]) => (
             <button key={k} onClick={() => setCfg({ ...cfg, bancaFoco: k })} style={bf(cfg.bancaFoco === k)}>{l}</button>))}
         </div>
-        <div style={nota(10)}>
-          {pend.length} bônus prioritárias e {baixa.length} de baixa prioridade. Todas entram na agenda a 3 pontos cada;
-          as de até uma estrela só depois que as demais couberem.
+        <div style={{ ...nota(10), display: "flex", alignItems: "center", gap: 6 }}>
+          <span style={{ flex: 1 }}>{pend.length} bônus prioritárias · {baixa.length} de baixa prioridade</span>
+          <BotaoInfo aberto={info} alternar={() => setInfo(!info)} rotulo="Como as bônus entram na agenda" />
         </div>
+        {info && <div style={{ ...nota(6), paddingLeft: 10, borderLeft: `2px solid ${C.line}` }}>
+          Todas entram na agenda a 3 pontos cada; as de até uma estrela só depois que as demais couberem. Uma estrela
+          significa duas ou três questões entre 2021 e 2025; nenhuma estrela, menos de duas naquela banca. São o fim da
+          fila, não conteúdo descartado.
+        </div>}
       </div>
       <SecaoTitulo texto="Fila de aulas bônus" />
-      {pend.map((x) => (
+      {(verFila ? pend : pend.slice(0, BONUS_VISIVEIS)).map((x) => (
         <div key={x.id} style={{ background: C.surface, padding: "10px 12px", marginBottom: 6, borderLeft: `3px solid ${C.star}`,
           display: "flex", gap: 11, alignItems: "flex-start" }}>
           <BotaoMarcar onClick={() => toggle(x.id)} rotulo={`Marcar ${x.nome} como feita`} cor={C.star} tam={24} raio={4} topo={1} fonte={13} />
@@ -204,6 +214,9 @@ function Bonus({ bonus, cfg, setCfg, toggle }) {
             </div>
           </div>
         </div>))}
+      {pend.length > BONUS_VISIVEIS && <button onClick={() => setVerFila(!verFila)} aria-expanded={verFila}
+        style={{ ...BOTAO2, width: "100%", marginTop: 2, borderColor: C.line, color: C.ink2, fontSize: 13 }}>
+        {verFila ? "Mostrar só as primeiras" : `Ver as outras ${pend.length - BONUS_VISIVEIS} da fila`}</button>}
       {pend.length === 0 && <Vazio texto="Nenhuma bônus prioritária pendente." />}
       <SecaoTitulo texto={`Baixa prioridade · ${baixa.length}`} />
       <div style={{ background: C.surface, padding: "11px 12px" }}>
@@ -217,10 +230,6 @@ function Bonus({ bonus, cfg, setCfg, toggle }) {
               {peso(x) === 1 && <span style={{ color: C.star }}> ★</span>}
             </div>
           </div>))}</div>}
-        <div style={nota(11)}>
-          Uma estrela significa duas ou três questões entre 2021 e 2025; nenhuma estrela, menos de duas naquela banca.
-          São o fim da fila, não conteúdo descartado.
-        </div>
       </div>
     </div>
   );
@@ -274,6 +283,10 @@ function Mapa({ blocos, recuar, avancar, cfg, adiados, questoes = {}, registrarQ
   const passo = { width: 34, height: 34, borderRadius: 8, border: `1px solid ${C.line}`, background: "transparent", color: C.ink,
     fontSize: 17, lineHeight: 1, cursor: "pointer", padding: 0, fontFamily: SANS };
   const [verConcluidas, setVerConcluidas] = useState(false);
+  const [verFuturas, setVerFuturas] = useState(false);
+  // cada semana fechada numa linha (temas e %), aberta com um toque; a atual começa aberta (3.0.1)
+  const [abertas, setAbertas] = useState(() => new Set([cfg.semanaAtual]));
+  const alternarSemana = (n) => setAbertas((a) => { const x = new Set(a); x.has(n) ? x.delete(n) : x.add(n); return x; });
   const porSemana = {};
   blocos.forEach((b) => (porSemana[b.semana] ||= []).push(b));
   // acerto acumulado de cada tema
@@ -290,19 +303,30 @@ function Mapa({ blocos, recuar, avancar, cfg, adiados, questoes = {}, registrarQ
         return n > 0 && <button onClick={() => setVerConcluidas(!verConcluidas)} aria-expanded={verConcluidas}
           style={{ ...BOTAO2, width: "100%", marginBottom: 10, borderColor: C.line, color: C.ink2, fontSize: 13 }}>
           {verConcluidas ? `Esconder as ${n} semanas concluídas` : `Mostrar as ${n} semanas concluídas`}</button>; })()}
-      {Object.keys(porSemana).sort().filter((s) => verConcluidas || !porSemana[s].every((b) => b.etapa >= CONCLUIDO)).map((s) => {
+      {(() => {
+        // semanas com o que fazer: até 2 depois da atual à vista; as seguintes num toque (3.0.1)
+        const comAfazer = Object.keys(porSemana).sort().filter((s) => verConcluidas || !porSemana[s].every((b) => b.etapa >= CONCLUIDO));
+        const longe = comAfazer.filter((s) => Number(s) > cfg.semanaAtual + 2);
+        const lista = verFuturas ? comAfazer : comAfazer.filter((s) => Number(s) <= cfg.semanaAtual + 2);
+        return <>{lista.map((s) => {
         const itens = porSemana[s];
         const media = itens.reduce((x, b) => x + Math.min(b.etapa, CONCLUIDO), 0) / (itens.length * CONCLUIDO);
-        const atual = Number(s) === cfg.semanaAtual;
+        const atual = Number(s) === cfg.semanaAtual, aberta = abertas.has(Number(s));
         return (
-          <div key={s} style={{ background: C.surface, padding: "10px 12px", marginBottom: 8, borderRadius: 12, outline: atual ? `1.5px solid ${C.acento}` : "none" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: atual ? C.acento : C.ink2, marginBottom: 5 }}>
-              <span>Semana {s}{atual ? " · atual" : ""}</span><span>{Math.round(media * 100)}%</span>
-            </div>
-            <div style={{ height: 3, background: C.line, marginBottom: 7 }}>
-              <div style={{ width: media * 100 + "%", height: "100%", background: C.acento }} />
-            </div>
-            {itens.map((b) => (
+          <div key={s} style={{ background: C.surface, marginBottom: 6, borderRadius: 12, outline: atual ? `1.5px solid ${C.acento}` : "none" }}>
+            <button onClick={() => alternarSemana(Number(s))} aria-expanded={aberta}
+              style={{ display: "block", width: "100%", border: "none", background: "none", padding: "10px 12px 9px", cursor: "pointer",
+                textAlign: "left", color: "inherit", fontFamily: SANS, minHeight: 44 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12, color: atual ? C.acento : C.ink2 }}>
+                <span>Semana {s}{atual ? " · atual" : ""}</span><span>{Math.round(media * 100)}% <span aria-hidden="true">{aberta ? "▾" : "▸"}</span></span>
+              </div>
+              {!aberta && <div style={{ fontSize: 13, color: C.ink, marginTop: 3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                {itens.map((b) => b.tema).join(" · ")}</div>}
+              <div style={{ height: 3, background: C.line, marginTop: 6 }}>
+                <div style={{ width: media * 100 + "%", height: "100%", background: C.acento }} />
+              </div>
+            </button>
+            {aberta && <div style={{ padding: "0 12px 8px" }}>{itens.map((b) => (
               <div key={b.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: 13.5, lineHeight: 1.45, marginBottom: 5 }}>
                 <span style={{ borderLeft: `3px solid ${areaColor(b.area)}`, paddingLeft: 7 }}>
                   {b.tema}{adiados[b.id + ":" + b.etapa] ? <span style={{ color: C.amber }}> · adiada {adiados[b.id + ":" + b.etapa]}×</span> : null}
@@ -318,9 +342,14 @@ function Mapa({ blocos, recuar, avancar, cfg, adiados, questoes = {}, registrarQ
                   <button onClick={() => avancar(b.id)} disabled={b.etapa >= CONCLUIDO} aria-label="Avançar etapa" title="Marcar a etapa atual como feita"
                     style={{ ...passo, opacity: b.etapa >= CONCLUIDO ? 0.3 : 1 }}>+</button>
                 </span>
-              </div>))}
+              </div>))}</div>}
           </div>);
       })}
+        {longe.length > 0 && <button onClick={() => setVerFuturas(!verFuturas)} aria-expanded={verFuturas}
+          style={{ ...BOTAO2, width: "100%", marginTop: 2, borderColor: C.line, color: C.ink2, fontSize: 13 }}>
+          {verFuturas ? "Esconder as semanas seguintes" : `Mostrar as ${longe.length} semanas seguintes (${Number(longe[0])} a ${Number(longe[longe.length - 1])})`}</button>}
+        </>;
+      })()}
     </div>
   );
 }

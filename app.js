@@ -1617,7 +1617,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 
 "use strict";
 const { useState, useEffect, useMemo, useCallback, useRef } = React;
-const APP_VERSION = "3.0.0";
+const APP_VERSION = "3.0.1";
 /* ============================================================
    PLANEJAMENTO DE ESTUDOS — provas de residência (Unifesp e USP-SP)
    Cronograma padrão: MEDPlanner | MEDCURSO 2026 (Notion); outro curso entra pelo importador
@@ -5471,6 +5471,7 @@ function FormQuestoes({ inicial, salvar, cancelar }) {
 const pctAcerto = (r) => (r && r.feitas ? Math.round((100 * r.acertos) / r.feitas) : 0);
 function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, partes = null, anki, trocarBonus, manterBonus, bonusAdiado, abrirManter, leitorAnki, dias = [], hoje, questoes = {}, registrarQuestoes, irParaEscala, flash = null, setCfg, roteiros }) {
     const [trocaAberta, setTrocaAberta] = useState(false);
+    const [infoMeta, setInfoMeta] = useState(false);
     const s = registro[segAtual] || { planejados: [], feitos: [] };
     const feitos = new Set(s.feitos);
     const todosItens = (plano.semanas[0]?.itens || []).filter((i) => !feitos.has(i.id));
@@ -5534,22 +5535,26 @@ function Semana({ plano, cfg, registro, segAtual, concluir, desfazer, partes = n
                             ". Elas t\u00EAm prioridade e ficam na semana; o resto foi adiado. Se isso se repetir, aumente a capacidade em Dados.")))),
         React.createElement(SecaoTitulo, { texto: `Meta da semana · ${feitoPts} de ${metaPts} pontos${sem && sem.fator < 1 ? ` · carga reduzida ${Math.round((1 - sem.fator) * 100)}%` : ""}` }),
         (() => {
-            // a meta da semana em andamento acompanha o tempo dos dias que restam (2.9.2)
+            // a meta da semana em andamento acompanha o tempo dos dias que restam (2.9.2); os números ficam à vista e a
+            // explicação, atrás do "i" (3.0.1)
             const resto = sem && sem.capSemana !== undefined, mudou = s.meta0 !== undefined && s.meta0 !== metaPts;
-            if (!mudou && !resto)
+            const tempo = sem && sem.minutos > 0 && (!sem.fixa || sem.flashDesc || resto);
+            const linha = [mudou && `Meta ajustada de ${s.meta0} para ${metaPts} pontos`,
+                tempo && (resto ? `${fmtMin(sem.restaMin)} para o plano nos dias que restam` : `${fmtMin(sem.minutos)} para o plano nesta semana`)].filter(Boolean);
+            const explica = [resto && `Na semana em andamento, a meta usa só o tempo dos dias que restam${mudou ? "" : ` (a semana inteira teria tempo para ${sem.capSemana} pontos)`}; o que não cabe vai para as próximas semanas.`,
+                mudou && !resto && `No início da semana a meta era de ${s.meta0} pontos.`,
+                tempo && sem.flashDesc && `Do tempo de estudo, já estão descontados ~${fmtMin(sem.flash)} por dia para os flashcards fora das revisões (média prevista, revista a cada semana).`,
+                sem && sem.provisoria && "Parte do tempo é estimada até a escala do mês sair."].filter(Boolean);
+            if (!linha.length)
                 return null;
             return React.createElement("div", { style: { ...nota(-4), marginBottom: 8 } },
-                mudou ? `Meta no início da semana: ${s.meta0} pontos; ajustada para ${metaPts}` : `A semana inteira teria tempo para ${sem.capSemana} pontos`,
-                resto ? (mudou ? " pelo tempo dos dias que restam" : "; a meta usa só o tempo dos dias que restam") : "",
-                sem && sem.provisoria ? " (escala do mês ainda estimada)" : "",
-                resto ? ". O resto vai para as próximas semanas" : "",
-                ".");
+                React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 6 } },
+                    React.createElement("span", { style: { flex: 1 } },
+                        linha.join(" · "),
+                        sem && sem.provisoria ? " (estimado)" : ""),
+                    explica.length > 0 && React.createElement(BotaoInfo, { aberto: infoMeta, alternar: () => setInfoMeta(!infoMeta), rotulo: "Como a meta \u00E9 calculada" })),
+                infoMeta && explica.length > 0 && React.createElement("div", { style: { marginTop: 6, paddingLeft: 10, borderLeft: `2px solid ${C.line}` } }, explica.join(" ")));
         })(),
-        sem && sem.minutos > 0 && (!sem.fixa || sem.flashDesc || sem.capSemana !== undefined) && (React.createElement("div", { style: { ...nota(-4), marginBottom: 8 } },
-            sem.capSemana !== undefined ? `${fmtMin(sem.restaMin)} para o plano nos dias que restam` : `${fmtMin(sem.minutos)} para o plano nesta semana`,
-            sem.flashDesc ? `, já descontados ~${fmtMin(sem.flash)} por dia de estudo para os flashcards fora das revisões (média prevista, revista a cada semana)` : "",
-            sem.provisoria ? "; parte estimada até a escala do mês" : "",
-            ".")),
         deHoje && itens.length > 0 && React.createElement("div", { style: { ...nota(-2), marginBottom: 4 } }, "Restante da meta, com o dia sugerido para cada item:"),
         abrirManter && React.createElement("button", { onClick: abrirManter, style: { border: "none", background: "none", padding: "11px 0", margin: "-14px 0 -5px",
                 cursor: "pointer", color: C.acento, fontSize: 12.5, fontFamily: SANS, display: "block", textAlign: "left" } }, (() => {
@@ -5707,6 +5712,7 @@ function Item({ item, concluir, partes = null, cfg, anki }) {
 }
 /* ---------- GRÁFICO ---------- */
 function Grafico({ registro, segAtual, plano }) {
+    const [info, setInfo] = useState(false);
     const pts = (arr) => arr.reduce((a, p) => a + (p.peso || 0), 0);
     const dados = [];
     Object.keys(registro).sort().forEach((k) => {
@@ -5747,11 +5753,13 @@ function Grafico({ registro, segAtual, plano }) {
                 d.atual && React.createElement("rect", { x: x, y: H + 3, width: L, height: 2, fill: C.acento }),
                 (i % passoRot === 0 || d.atual) && React.createElement("text", { x: x + L / 2, y: H + 12, textAnchor: "end", fontSize: fsRot, fontFamily: SANS, fill: d.atual ? C.acento : C.ink2, fontWeight: d.atual ? 600 : 400, transform: `rotate(-60 ${x + L / 2} ${H + 12})` }, fmtCurto(d.k))));
         })),
-        React.createElement("div", { style: { display: "flex", gap: 14, marginTop: 9, fontSize: 12, color: C.ink2, flexWrap: "wrap" } },
+        React.createElement("div", { style: { display: "flex", gap: 14, marginTop: 9, fontSize: 12, color: C.ink2, flexWrap: "wrap", alignItems: "center" } },
             React.createElement(Leg, { cor: C.cumprido, t: `${totFeitos} cumpridos` }),
             React.createElement(Leg, { cor: C.falta, t: `${totFalta} não cumpridos` }),
-            React.createElement(Leg, { contorno: true, t: `${totPend} em aberto · ${totPrev} previstos` })),
-        React.createElement("div", { style: { fontSize: 12, color: C.ink2, marginTop: 7, lineHeight: 1.45 } }, "Verde \u00E9 o cumprido; vermelho, o que ficou por fazer em semanas j\u00E1 fechadas; a parte s\u00F3 com contorno ainda est\u00E1 por fazer. Contorno tracejado marca carga reduzida.")));
+            React.createElement(Leg, { contorno: true, t: `${totPend} em aberto · ${totPrev} previstos` }),
+            React.createElement("span", { style: { marginLeft: "auto" } },
+                React.createElement(BotaoInfo, { aberto: info, alternar: () => setInfo(!info), rotulo: "Como ler o gr\u00E1fico" }))),
+        info && React.createElement("div", { style: { fontSize: 12, color: C.ink2, marginTop: 7, lineHeight: 1.45 } }, "Verde \u00E9 o cumprido; vermelho, o que ficou por fazer em semanas j\u00E1 fechadas; a parte s\u00F3 com contorno ainda est\u00E1 por fazer. Contorno tracejado marca carga reduzida.")));
 }
 const Leg = ({ cor, t, contorno }) => (React.createElement("span", { style: { display: "flex", alignItems: "center", gap: 6 } },
     React.createElement("span", { style: { width: 10, height: 10, display: "inline-block",
@@ -5869,8 +5877,11 @@ function PlanoSemanal({ plano, segAtual, cfg, escala = {}, hoje, marcarDia, conf
         })));
 }
 /* ---------- BÔNUS ---------- */
+const BONUS_VISIVEIS = 8; // da fila prioritária, as primeiras à vista (3.0.1); o resto num toque
 function Bonus({ bonus, cfg, setCfg, toggle }) {
     const [verTudo, setVerTudo] = useState(false);
+    const [verFila, setVerFila] = useState(false);
+    const [info, setInfo] = useState(false);
     const peso = (x) => pesoBonus(x, cfg);
     const ord = (a, b) => peso(b) - peso(a) || Number(a.semana) - Number(b.semana);
     const pend = bonus.filter((x) => !x.feito && peso(x) >= 2).sort(ord);
@@ -5881,13 +5892,16 @@ function Bonus({ bonus, cfg, setCfg, toggle }) {
         React.createElement(SecaoTitulo, { texto: "Banca de refer\u00EAncia" }),
         React.createElement("div", { style: CARTAO },
             React.createElement("div", { style: { display: "flex", gap: 7 } }, [["usp", "USP-SP"], ["unifesp", "Unifesp"], ["ambas", "Ambas"]].map(([k, l]) => (React.createElement("button", { key: k, onClick: () => setCfg({ ...cfg, bancaFoco: k }), style: bf(cfg.bancaFoco === k) }, l)))),
-            React.createElement("div", { style: nota(10) },
-                pend.length,
-                " b\u00F4nus priorit\u00E1rias e ",
-                baixa.length,
-                " de baixa prioridade. Todas entram na agenda a 3 pontos cada; as de at\u00E9 uma estrela s\u00F3 depois que as demais couberem.")),
+            React.createElement("div", { style: { ...nota(10), display: "flex", alignItems: "center", gap: 6 } },
+                React.createElement("span", { style: { flex: 1 } },
+                    pend.length,
+                    " b\u00F4nus priorit\u00E1rias \u00B7 ",
+                    baixa.length,
+                    " de baixa prioridade"),
+                React.createElement(BotaoInfo, { aberto: info, alternar: () => setInfo(!info), rotulo: "Como as b\u00F4nus entram na agenda" })),
+            info && React.createElement("div", { style: { ...nota(6), paddingLeft: 10, borderLeft: `2px solid ${C.line}` } }, "Todas entram na agenda a 3 pontos cada; as de at\u00E9 uma estrela s\u00F3 depois que as demais couberem. Uma estrela significa duas ou tr\u00EAs quest\u00F5es entre 2021 e 2025; nenhuma estrela, menos de duas naquela banca. S\u00E3o o fim da fila, n\u00E3o conte\u00FAdo descartado.")),
         React.createElement(SecaoTitulo, { texto: "Fila de aulas b\u00F4nus" }),
-        pend.map((x) => (React.createElement("div", { key: x.id, style: { background: C.surface, padding: "10px 12px", marginBottom: 6, borderLeft: `3px solid ${C.star}`,
+        (verFila ? pend : pend.slice(0, BONUS_VISIVEIS)).map((x) => (React.createElement("div", { key: x.id, style: { background: C.surface, padding: "10px 12px", marginBottom: 6, borderLeft: `3px solid ${C.star}`,
                 display: "flex", gap: 11, alignItems: "flex-start" } },
             React.createElement(BotaoMarcar, { onClick: () => toggle(x.id), rotulo: `Marcar ${x.nome} como feita`, cor: C.star, tam: 24, raio: 4, topo: 1, fonte: 13 }),
             React.createElement("div", { style: { flex: 1, minWidth: 0 } },
@@ -5903,6 +5917,7 @@ function Bonus({ bonus, cfg, setCfg, toggle }) {
                         " / Unifesp ",
                         x.uni || "–"),
                     x.extra && React.createElement("span", { style: { color: C.amber } }, " \u00B7 semana estimada")))))),
+        pend.length > BONUS_VISIVEIS && React.createElement("button", { onClick: () => setVerFila(!verFila), "aria-expanded": verFila, style: { ...BOTAO2, width: "100%", marginTop: 2, borderColor: C.line, color: C.ink2, fontSize: 13 } }, verFila ? "Mostrar só as primeiras" : `Ver as outras ${pend.length - BONUS_VISIVEIS} da fila`),
         pend.length === 0 && React.createElement(Vazio, { texto: "Nenhuma b\u00F4nus priorit\u00E1ria pendente." }),
         React.createElement(SecaoTitulo, { texto: `Baixa prioridade · ${baixa.length}` }),
         React.createElement("div", { style: { background: C.surface, padding: "11px 12px" } },
@@ -5915,8 +5930,7 @@ function Bonus({ bonus, cfg, setCfg, toggle }) {
                     React.createElement("span", { style: { color: C.ink3 } },
                         " \u00B7 S",
                         x.semana),
-                    peso(x) === 1 && React.createElement("span", { style: { color: C.star } }, " \u2605")))))),
-            React.createElement("div", { style: nota(11) }, "Uma estrela significa duas ou tr\u00EAs quest\u00F5es entre 2021 e 2025; nenhuma estrela, menos de duas naquela banca. S\u00E3o o fim da fila, n\u00E3o conte\u00FAdo descartado."))));
+                    peso(x) === 1 && React.createElement("span", { style: { color: C.star } }, " \u2605")))))))));
 }
 /* ---------- MAPA ---------- */
 // desempenho em questões: totais por grande área e por banca, e registro de um bloco avulso
@@ -5966,6 +5980,10 @@ function Mapa({ blocos, recuar, avancar, cfg, adiados, questoes = {}, registrarQ
     const passo = { width: 34, height: 34, borderRadius: 8, border: `1px solid ${C.line}`, background: "transparent", color: C.ink,
         fontSize: 17, lineHeight: 1, cursor: "pointer", padding: 0, fontFamily: SANS };
     const [verConcluidas, setVerConcluidas] = useState(false);
+    const [verFuturas, setVerFuturas] = useState(false);
+    // cada semana fechada numa linha (temas e %), aberta com um toque; a atual começa aberta (3.0.1)
+    const [abertas, setAbertas] = useState(() => new Set([cfg.semanaAtual]));
+    const alternarSemana = (n) => setAbertas((a) => { const x = new Set(a); x.has(n) ? x.delete(n) : x.add(n); return x; });
     const porSemana = {};
     blocos.forEach((b) => { var _a; return (porSemana[_a = b.semana] || (porSemana[_a] = [])).push(b); });
     // acerto acumulado de cada tema
@@ -5979,39 +5997,51 @@ function Mapa({ blocos, recuar, avancar, cfg, adiados, questoes = {}, registrarQ
             const n = Object.values(porSemana).filter((l) => l.every((b) => b.etapa >= CONCLUIDO)).length;
             return n > 0 && React.createElement("button", { onClick: () => setVerConcluidas(!verConcluidas), "aria-expanded": verConcluidas, style: { ...BOTAO2, width: "100%", marginBottom: 10, borderColor: C.line, color: C.ink2, fontSize: 13 } }, verConcluidas ? `Esconder as ${n} semanas concluídas` : `Mostrar as ${n} semanas concluídas`);
         })(),
-        Object.keys(porSemana).sort().filter((s) => verConcluidas || !porSemana[s].every((b) => b.etapa >= CONCLUIDO)).map((s) => {
-            const itens = porSemana[s];
-            const media = itens.reduce((x, b) => x + Math.min(b.etapa, CONCLUIDO), 0) / (itens.length * CONCLUIDO);
-            const atual = Number(s) === cfg.semanaAtual;
-            return (React.createElement("div", { key: s, style: { background: C.surface, padding: "10px 12px", marginBottom: 8, borderRadius: 12, outline: atual ? `1.5px solid ${C.acento}` : "none" } },
-                React.createElement("div", { style: { display: "flex", justifyContent: "space-between", fontSize: 12, color: atual ? C.acento : C.ink2, marginBottom: 5 } },
-                    React.createElement("span", null,
-                        "Semana ",
-                        s,
-                        atual ? " · atual" : ""),
-                    React.createElement("span", null,
-                        Math.round(media * 100),
-                        "%")),
-                React.createElement("div", { style: { height: 3, background: C.line, marginBottom: 7 } },
-                    React.createElement("div", { style: { width: media * 100 + "%", height: "100%", background: C.acento } })),
-                itens.map((b) => (React.createElement("div", { key: b.id, style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: 13.5, lineHeight: 1.45, marginBottom: 5 } },
-                    React.createElement("span", { style: { borderLeft: `3px solid ${areaColor(b.area)}`, paddingLeft: 7 } },
-                        b.tema,
-                        adiados[b.id + ":" + b.etapa] ? React.createElement("span", { style: { color: C.amber } },
-                            " \u00B7 adiada ",
-                            adiados[b.id + ":" + b.etapa],
-                            "\u00D7") : null,
-                        acerto[b.id] && acerto[b.id].feitas > 0 ? React.createElement("span", { style: { color: corDoProgresso(pctAcerto(acerto[b.id]) / 100), fontSize: 11.5 } },
-                            " \u00B7 ",
-                            pctAcerto(acerto[b.id]),
-                            "% em ",
-                            acerto[b.id].feitas) : null),
-                    React.createElement("span", { style: { display: "flex", alignItems: "center", gap: 4, flexShrink: 0 } },
-                        React.createElement("button", { onClick: () => recuar(b.id), disabled: b.etapa === 0, "aria-label": "Recuar etapa", title: "Desmarcar a \u00FAltima etapa", style: { ...passo, opacity: b.etapa === 0 ? 0.3 : 1 } }, "\u2212"),
-                        React.createElement("span", { style: { fontSize: 11.5, whiteSpace: "nowrap", minWidth: 78, textAlign: "center",
-                                color: b.etapa >= CONCLUIDO ? C.ok : b.etapa === 0 ? C.red : C.ink2 } }, b.etapa >= CONCLUIDO ? "concluído" : b.etapa === 0 ? "aula pendente" : ESCADA[b.etapa].nome.replace("Revisão ", "R ").replace("Questões pós-aula", "questões")),
-                        React.createElement("button", { onClick: () => avancar(b.id), disabled: b.etapa >= CONCLUIDO, "aria-label": "Avan\u00E7ar etapa", title: "Marcar a etapa atual como feita", style: { ...passo, opacity: b.etapa >= CONCLUIDO ? 0.3 : 1 } }, "+")))))));
-        })));
+        (() => {
+            // semanas com o que fazer: até 2 depois da atual à vista; as seguintes num toque (3.0.1)
+            const comAfazer = Object.keys(porSemana).sort().filter((s) => verConcluidas || !porSemana[s].every((b) => b.etapa >= CONCLUIDO));
+            const longe = comAfazer.filter((s) => Number(s) > cfg.semanaAtual + 2);
+            const lista = verFuturas ? comAfazer : comAfazer.filter((s) => Number(s) <= cfg.semanaAtual + 2);
+            return React.createElement(React.Fragment, null,
+                lista.map((s) => {
+                    const itens = porSemana[s];
+                    const media = itens.reduce((x, b) => x + Math.min(b.etapa, CONCLUIDO), 0) / (itens.length * CONCLUIDO);
+                    const atual = Number(s) === cfg.semanaAtual, aberta = abertas.has(Number(s));
+                    return (React.createElement("div", { key: s, style: { background: C.surface, marginBottom: 6, borderRadius: 12, outline: atual ? `1.5px solid ${C.acento}` : "none" } },
+                        React.createElement("button", { onClick: () => alternarSemana(Number(s)), "aria-expanded": aberta, style: { display: "block", width: "100%", border: "none", background: "none", padding: "10px 12px 9px", cursor: "pointer",
+                                textAlign: "left", color: "inherit", fontFamily: SANS, minHeight: 44 } },
+                            React.createElement("div", { style: { display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12, color: atual ? C.acento : C.ink2 } },
+                                React.createElement("span", null,
+                                    "Semana ",
+                                    s,
+                                    atual ? " · atual" : ""),
+                                React.createElement("span", null,
+                                    Math.round(media * 100),
+                                    "% ",
+                                    React.createElement("span", { "aria-hidden": "true" }, aberta ? "▾" : "▸"))),
+                            !aberta && React.createElement("div", { style: { fontSize: 13, color: C.ink, marginTop: 3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, itens.map((b) => b.tema).join(" · ")),
+                            React.createElement("div", { style: { height: 3, background: C.line, marginTop: 6 } },
+                                React.createElement("div", { style: { width: media * 100 + "%", height: "100%", background: C.acento } }))),
+                        aberta && React.createElement("div", { style: { padding: "0 12px 8px" } }, itens.map((b) => (React.createElement("div", { key: b.id, style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: 13.5, lineHeight: 1.45, marginBottom: 5 } },
+                            React.createElement("span", { style: { borderLeft: `3px solid ${areaColor(b.area)}`, paddingLeft: 7 } },
+                                b.tema,
+                                adiados[b.id + ":" + b.etapa] ? React.createElement("span", { style: { color: C.amber } },
+                                    " \u00B7 adiada ",
+                                    adiados[b.id + ":" + b.etapa],
+                                    "\u00D7") : null,
+                                acerto[b.id] && acerto[b.id].feitas > 0 ? React.createElement("span", { style: { color: corDoProgresso(pctAcerto(acerto[b.id]) / 100), fontSize: 11.5 } },
+                                    " \u00B7 ",
+                                    pctAcerto(acerto[b.id]),
+                                    "% em ",
+                                    acerto[b.id].feitas) : null),
+                            React.createElement("span", { style: { display: "flex", alignItems: "center", gap: 4, flexShrink: 0 } },
+                                React.createElement("button", { onClick: () => recuar(b.id), disabled: b.etapa === 0, "aria-label": "Recuar etapa", title: "Desmarcar a \u00FAltima etapa", style: { ...passo, opacity: b.etapa === 0 ? 0.3 : 1 } }, "\u2212"),
+                                React.createElement("span", { style: { fontSize: 11.5, whiteSpace: "nowrap", minWidth: 78, textAlign: "center",
+                                        color: b.etapa >= CONCLUIDO ? C.ok : b.etapa === 0 ? C.red : C.ink2 } }, b.etapa >= CONCLUIDO ? "concluído" : b.etapa === 0 ? "aula pendente" : ESCADA[b.etapa].nome.replace("Revisão ", "R ").replace("Questões pós-aula", "questões")),
+                                React.createElement("button", { onClick: () => avancar(b.id), disabled: b.etapa >= CONCLUIDO, "aria-label": "Avan\u00E7ar etapa", title: "Marcar a etapa atual como feita", style: { ...passo, opacity: b.etapa >= CONCLUIDO ? 0.3 : 1 } }, "+"))))))));
+                }),
+                longe.length > 0 && React.createElement("button", { onClick: () => setVerFuturas(!verFuturas), "aria-expanded": verFuturas, style: { ...BOTAO2, width: "100%", marginTop: 2, borderColor: C.line, color: C.ink2, fontSize: 13 } }, verFuturas ? "Esconder as semanas seguintes" : `Mostrar as ${longe.length} semanas seguintes (${Number(longe[0])} a ${Number(longe[longe.length - 1])})`));
+        })()));
 }
 /* ---------- DADOS ---------- */
 function PainelSync({ sync }) {
@@ -6573,6 +6603,15 @@ const BOTAO = { background: C.acento, color: C.noite, border: "none", padding: "
     fontFamily: SANS, fontWeight: 600, borderRadius: 8 };
 const BOTAO2 = { ...BOTAO, background: "transparent", color: C.acento, border: `1px solid ${C.acentoBorda}` };
 const nota = (mt = 7, cor = C.ink2) => ({ fontSize: 12, color: cor, marginTop: mt, lineHeight: 1.5 });
+// "i" que mostra ou esconde uma explicação fixa logo abaixo (3.0.1): quem já sabe como funciona não precisa lê-la toda vez.
+// Área de toque de 44 px, com o desenho de 20 px.
+function BotaoInfo({ aberto, alternar, rotulo = "Como funciona" }) {
+    return (React.createElement("button", { onClick: alternar, "aria-expanded": aberto, "aria-label": rotulo, title: rotulo, style: { border: "none", background: "none", cursor: "pointer", width: 44, height: 44, margin: "-13px -12px -13px -8px", padding: 0,
+            display: "inline-flex", alignItems: "center", justifyContent: "center", verticalAlign: "middle", flexShrink: 0 } },
+        React.createElement("span", { "aria-hidden": "true", style: { width: 20, height: 20, boxSizing: "border-box", borderRadius: 10, border: `1.5px solid ${aberto ? C.acento : C.ink3}`,
+                color: aberto ? C.acento : C.ink2, fontSize: 12, fontWeight: 700, fontFamily: SERIF, fontStyle: "italic",
+                display: "flex", alignItems: "center", justifyContent: "center", lineHeight: 1 } }, "i")));
+}
 const rotulo = { fontSize: 12.5, color: C.ink2, display: "block" };
 // seção da aba Dados: abre e fecha; lembra o que ficou aberto enquanto o app estiver aberto
 const GRUPOS_ABERTOS = new Set();

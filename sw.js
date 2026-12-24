@@ -1,16 +1,16 @@
 /* Service worker — deixa o app abrir sem internet e controla as atualizações.
    Para publicar uma nova versão: altere VERSAO aqui e em version.json (e APP_VERSION no app). */
-const VERSAO = "3.0.0";
+const VERSAO = "3.0.1";
 const CACHE = "estudos-" + VERSAO;
 const FB = "https://www.gstatic.com/firebasejs/13.3.0/";
 // sem estes o app não abre: a versão nova só é instalada se todos vierem
 const ESSENCIAIS = ["./", "./index.html", "./app.min.js", "./vendor/react.js", "./firebase-config.js", "./manifest.webmanifest"];
-// ícones e leitor da coleção do Anki (pasta do AnkiDroid / arquivo exportado), para funcionar também sem internet:
-// melhor esforço (se um faltar no servidor, a atualização não trava; ele é buscado no primeiro uso com internet)
-const EXTRAS = [
-  "./icons/icone-192-v2.png", "./icons/icone-512-v2.png", "./icons/icone-maskable-512-v2.png", "./icons/icone-180-v2.png",
-  "./vendor/sql-wasm.js", "./vendor/sql-wasm.wasm", "./vendor/anki-leitor.js",
-];
+// ícones: melhor esforço (se um faltar no servidor, a atualização não trava; ele é buscado no primeiro uso com internet)
+const EXTRAS = ["./icons/icone-192-v2.png", "./icons/icone-512-v2.png", "./icons/icone-maskable-512-v2.png", "./icons/icone-180-v2.png"];
+// leitor da coleção do Anki (sql.js, 650 KB): só é baixado no primeiro uso e fica num cache próprio, que sobrevive às
+// atualizações do app (3.0.1). Trocar LEITOR quando algum destes arquivos mudar.
+const LEITOR = "leitor-anki-1";
+const ARQ_LEITOR = /\/vendor\/(sql-wasm\.js|sql-wasm\.wasm|anki-leitor\.js)$/;
 const FIREBASE = ["firebase-app.js", "firebase-auth.js", "firebase-firestore.js"].map((f) => FB + f);
 
 self.addEventListener("install", (ev) => {
@@ -31,7 +31,8 @@ self.addEventListener("message", (ev) => { if (ev.data === "PULAR_ESPERA") self.
 self.addEventListener("activate", (ev) => {
   ev.waitUntil((async () => {
     const nomes = await caches.keys();
-    await Promise.all(nomes.filter((n) => n.startsWith("estudos-") && n !== CACHE).map((n) => caches.delete(n)));
+    await Promise.all(nomes.filter((n) => (n.startsWith("estudos-") && n !== CACHE) || (n.startsWith("leitor-anki-") && n !== LEITOR))
+      .map((n) => caches.delete(n)));
     await self.clients.claim();
   })());
 });
@@ -67,6 +68,18 @@ self.addEventListener("fetch", (ev) => {
   if (url.origin === location.origin && url.pathname.endsWith("/firebase-config.js")) {
     ev.respondWith(fetch(req).then((r) => { if (r.ok) { const cp = r.clone(); caches.open(CACHE).then((c) => c.put(req, cp)); } return r; })
       .catch(() => caches.match(req)));
+    return;
+  }
+
+  // leitor do Anki: cache próprio, guardado no primeiro uso
+  if (url.origin === location.origin && ARQ_LEITOR.test(url.pathname)) {
+    ev.respondWith((async () => {
+      const c = await caches.open(LEITOR), achado = await c.match(req, { ignoreSearch: true });
+      if (achado) return achado;
+      const r = await fetch(req);
+      if (r.ok) c.put(req, r.clone());
+      return r;
+    })());
     return;
   }
 

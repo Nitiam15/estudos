@@ -6,6 +6,19 @@ const BOTAO = { background: C.acento, color: C.noite, border: "none", padding: "
   fontFamily: SANS, fontWeight: 600, borderRadius: 8 };
 const BOTAO2 = { ...BOTAO, background: "transparent", color: C.acento, border: `1px solid ${C.acentoBorda}` };
 const nota = (mt = 7, cor = C.ink2) => ({ fontSize: 12, color: cor, marginTop: mt, lineHeight: 1.5 });
+// "i" que mostra ou esconde uma explicação fixa logo abaixo (3.0.1): quem já sabe como funciona não precisa lê-la toda vez.
+// Área de toque de 44 px, com o desenho de 20 px.
+function BotaoInfo({ aberto, alternar, rotulo = "Como funciona" }) {
+  return (
+    <button onClick={alternar} aria-expanded={aberto} aria-label={rotulo} title={rotulo}
+      style={{ border: "none", background: "none", cursor: "pointer", width: 44, height: 44, margin: "-13px -12px -13px -8px", padding: 0,
+        display: "inline-flex", alignItems: "center", justifyContent: "center", verticalAlign: "middle", flexShrink: 0 }}>
+      <span aria-hidden="true" style={{ width: 20, height: 20, boxSizing: "border-box", borderRadius: 10, border: `1.5px solid ${aberto ? C.acento : C.ink3}`,
+        color: aberto ? C.acento : C.ink2, fontSize: 12, fontWeight: 700, fontFamily: SERIF, fontStyle: "italic",
+        display: "flex", alignItems: "center", justifyContent: "center", lineHeight: 1 }}>i</span>
+    </button>
+  );
+}
 const rotulo = { fontSize: 12.5, color: C.ink2, display: "block" };
 
 // seção da aba Dados: abre e fecha; lembra o que ficou aberto enquanto o app estiver aberto
