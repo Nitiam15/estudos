@@ -289,6 +289,15 @@ A aba **Cartões** guarda e agenda os flashcards no próprio app, sem depender d
   Desde a 2.4, os cartões dos lotes têm o campo **Minhas anotações**, que um reenvio nunca troca. Frente e verso
   editados no app ficam como você deixou (o editor mostra a versão nova do Claude e oferece **Usar a versão nova**);
   cartão apagado por você não volta; e cartão que saiu do lote só é apagado se você não mexeu nele.
+  **Desde a 3.0, só o que mudou é baixado.** Junto de `lotes/`, o repositório tem `lotes/v2/`, gerado a partir dela
+  na publicação (`.github/lotes_v2.mjs`, chamado pelo `publicar_lotes.mjs`): o texto de cada lote sem as imagens e
+  cada imagem num arquivo próprio, cifrado, com o nome tirado do conteúdo. Numa correção, o app baixa o texto e só as
+  imagens que mudaram (a correção de 23/12, com 242 cartões e 21 imagens, cai de 30 MB para cerca de 2 MB; uma
+  correção só de texto, para 0,4 MB), e só elas vão para o Firebase. `lotes/` continua como era (é o que a conversa
+  de flashcards gera e compara, e o que versões antigas leem); lote que não estiver em `lotes/v2` na mesma versão
+  vem inteiro de `lotes/`. Uma vez em cada aparelho, fora dos dados móveis e em segundo plano, o app troca as imagens
+  dos lotes já importados pelas de `lotes/v2` (cerca de 30 MB, uma vez): assim fica sabendo quais tem e corrige a
+  imagem que outro aparelho tenha atualizado. Depois disso, nada é baixado de novo sem correção.
 - **Cards antigos (2.6)**: com lotes no app, o painel dos lotes lista os cards que vieram do Anki ou de texto importado,
   agrupados pelo baralho principal (os criados no app nunca entram). Os marcados saem do estudo ao tocar em
   **Importar todos … e retirar os antigos** (ou **Retirar**, se os lotes já foram importados). Antes, o app baixa um
@@ -400,6 +409,12 @@ gráfico) espera a sessão fechar para se atualizar; e a página carrega o códi
 aulas Ortopedia I e II, como o de Ortopedia. A ligação dos baralhos dos lotes às aulas é refeita uma vez sempre que o
 mapa `AULAS_DOS_LOTES` muda, mesmo com os lotes já importados (só os baralhos dos lotes; o resto fica como está).
 
+**Código em módulos e Firebase 13 (3.0).** O código-fonte passou de 2 arquivos grandes para 18 módulos (ver
+Estrutura), juntados no mesmo arquivo compilado: a divisão em si não muda nada no app (conferido: o `app.min.js` saiu idêntico byte a byte). A biblioteca
+do Firebase passou da 10.14.1 para a 13.3.0 (correções no login com Google por janela, na sessão guardada e no
+Safari/iOS). Ela é carregada de `https://www.gstatic.com/firebasejs/<versão>/`: para voltar à anterior, trocar
+`FB_VER` em `fonte/04-sync-plano.jsx` e `FB` em `sw.js`.
+
 **Ícone do app instalado.** O Chrome só troca o ícone de um app já instalado quando o arquivo do ícone muda de
 nome (a partir da 1.8 os ícones são `icone-*-v2.png`) e, mesmo assim, no tempo dele:
 - *Computador (Chrome 144+)*: menu **⋮** do app → **Revisar atualização do app** (aparece quando há ícone novo)
@@ -439,5 +454,7 @@ nome (a partir da 1.8 os ícones são `icone-*-v2.png`) e, mesmo assim, no tempo
 | `firebase-config.js` | configuração do seu projeto Firebase |
 | `firestore.rules` | regras de segurança (colar no console, não precisa estar no GitHub) |
 | `.github/workflows/avaliacoes.yml`, `.github/copiar_avaliacoes.py` | cópia horária do relatório de avaliações para o ramo `avaliacoes` |
+| `.github/publicar_lotes.mjs`, `.github/lotes_v2.mjs` | conferência e publicação dos lotes do Claude (tarefa de segunda) e geração de `lotes/v2` |
+| `lotes/`, `lotes/v2/` | lotes de cartões cifrados: o formato da conversa de flashcards e o que o app 3.0 baixa |
 | `manifest.webmanifest`, `icons/` | nome e ícones do app instalado |
-| `fonte/` | código-fonte (`app.jsx` do planejamento, `cartoes.jsx` dos flashcards, `fsrs.js` com o ts-fsrs 5.4.2, licença MIT) e script de compilação |
+| `fonte/` | código-fonte em módulos, juntados em ordem de nome pelo `build.js` (desde a 3.0): `01-base` (versão, cronograma, bônus, curso), `02-internato` (rodízios, roteiros, minutos por dia), `03-motor` (alocação semanal), `04-sync-plano` (Firebase do plano), `05-anki`, `06-importador`, `07-app` (o componente principal), `08`–`10` telas (Semana, Plano/Mapa/Bônus, Dados), `11-interface` (peças comuns), `12`–`18` flashcards (base, estado, sincronização, importação, lotes, sessão, aba); `fsrs.js` com o ts-fsrs 5.4.2, licença MIT |

@@ -1,4 +1,4 @@
-/* gerado a partir de fonte/app.jsx, fonte/cartoes.jsx e fonte/fsrs.js */
+/* gerado a partir de fonte/NN-*.jsx e fonte/fsrs.js */
 /* ts-fsrs 5.4.2 (FSRS-6), empacotado sem alterações para uso offline.
  * https://github.com/open-spaced-repetition/ts-fsrs
  * MIT License
@@ -1617,7 +1617,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 
 "use strict";
 const { useState, useEffect, useMemo, useCallback, useRef } = React;
-const APP_VERSION = "2.9.3";
+const APP_VERSION = "3.0.0";
 /* ============================================================
    PLANEJAMENTO DE ESTUDOS — provas de residência (Unifesp e USP-SP)
    Cronograma padrão: MEDPlanner | MEDCURSO 2026 (Notion); outro curso entra pelo importador
@@ -2711,7 +2711,7 @@ function construir(blocos, bonus, cfg, hoje, adiados, fora = new Set(), bonusAdi
    O app funciona sempre no aparelho. Com o Firebase configurado e
    login feito, cada alteração vira eventos (ver Sync, abaixo).
    ============================================================ */
-const FB_VER = "10.14.1";
+const FB_VER = "13.3.0"; // atualizado na 3.0 (era 10.14.1); trocar aqui e em sw.js (FB)
 const FB_URL = (m) => `https://www.gstatic.com/firebasejs/${FB_VER}/firebase-${m}.js`;
 // estado persistido -> formato da nuvem
 function paraNuvem(st) {
@@ -4334,6 +4334,14 @@ function App() {
     const vCartoes = useCartoes();
     useEffect(() => { Cartoes.iniciar(); }, []);
     useEffect(() => { Cartoes.definirContexto(cfg, escala); }, [cfg, escala, assinRoteiros]);
+    // imagens dos lotes já importados: conferidas com o formato v2 em segundo plano, 15 s depois de abrir (ver Lotes)
+    const chaveLotes = cfgCartoes(cfg).chaveLotes || "", assinLotes = JSON.stringify(cfgCartoes(cfg).lotes || {});
+    useEffect(() => {
+        if (!chaveLotes)
+            return;
+        const t = setTimeout(() => Lotes.conferirImagens(chaveLotes, JSON.parse(assinLotes)), 15000);
+        return () => clearTimeout(t);
+    }, [chaveLotes, assinLotes]);
     const cartoesAtivos = cfgCartoes(cfg).ativo && Cartoes.pronto;
     // baralhos do app (para a associação aula → baralho); só muda quando a lista de baralhos muda
     const assinaturaBaralhos = useMemo(() => (cartoesAtivos
@@ -6975,6 +6983,10 @@ function renderCartao(nota, modelo, ord, lado) {
 const imagensDoHtml = (h) => { const out = []; String(h || "").replace(/<img[^>]*?\ssrc=["']?([^"'>\s]+)/gi, (_, s) => { out.push(decod(entidades(s))); return ""; }); return out; };
 const fmtTam = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1).replace(".", ",")} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 /* ---------- imagens: compressão no aparelho ---------- */
+const dadosMoveis = () => { const c = typeof navigator !== "undefined" && navigator.connection; return !!(c && (c.saveData || c.type === "cellular")); };
+// tipo pela assinatura do arquivo (a extensão do nome nem sempre confere)
+const tipoImagem = (b, nome) => b[0] === 0x89 ? "image/png" : b[0] === 0xff ? "image/jpeg" : b[0] === 0x47 && b[1] === 0x49 ? "image/gif"
+    : b[8] === 0x57 && b[9] === 0x45 ? "image/webp" : tipoPeloNome(nome);
 const TIPOS_IMG = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", bmp: "image/bmp" };
 const tipoPeloNome = (n) => TIPOS_IMG[String(n).split(".").pop().toLowerCase()] || "application/octet-stream";
 async function comprimirImagem(blob) {
@@ -7515,8 +7527,9 @@ const Cartoes = {
         this._emit();
         return notas.length;
     },
-    async guardarMidia(nome, blob, sincronizar = true) {
-        await BancoCartoes.gravar("midia", [[nome, { tipo: blob.type || tipoPeloNome(nome), blob, tam: blob.size }]]);
+    // lote: id da imagem nos lotes do Claude (formato v2), para saber depois se a imagem deste aparelho é a atual
+    async guardarMidia(nome, blob, sincronizar = true, lote = "") {
+        await BancoCartoes.gravar("midia", [[nome, { tipo: blob.type || tipoPeloNome(nome), blob, tam: blob.size, ...(lote ? { lote } : {}) }]]);
         if (this.urls.has(nome)) {
             URL.revokeObjectURL(this.urls.get(nome));
             this.urls.delete(nome);
@@ -7825,8 +7838,7 @@ const CartoesSync = {
             if (!this.pronto() || this._baixando)
                 return;
             // em dados móveis ou com economia de dados ligada, as imagens vêm só quando o cartão aparece
-            const con = typeof navigator !== "undefined" && navigator.connection;
-            if (con && (con.saveData || con.type === "cellular"))
+            if (dadosMoveis())
                 return;
             this._baixando = true;
             try {
@@ -8095,8 +8107,13 @@ function lerCartoesTexto(texto) {
    O Claude, no projeto de flashcards, publica cada lote aprovado na pasta lotes/ deste site, cifrado (AES-GCM com
    chave derivada da "chave dos lotes" por PBKDF2): o repositório é público, e só quem tem a chave lê. O índice
    (lotes/indice.bin) lista os lotes; o app importa os novos ou reenviados e guarda o que já importou na configuração,
-   que sincroniza entre os aparelhos (um lote importado num aparelho não é importado de novo no outro). */
-const LOTES_SAL = "estudos-lotes-v1", LOTES_ITER = 200000, LOTES_MAGICO = "ELT1";
+   que sincroniza entre os aparelhos (um lote importado num aparelho não é importado de novo no outro).
+   Desde a 3.0 o app lê lotes/v2 (gerado no repositório a partir de lotes/ pelo .github/lotes_v2.mjs): o texto de cada
+   lote sem as imagens, e cada imagem num arquivo próprio, v2/img/<id>.bin, com o id tirado do conteúdo. Numa
+   correção, só baixa o texto e as imagens cujo id mudou. Lote que ainda não está em v2 (ou com outra versão) vem de
+   lotes/, como antes. */
+const LOTES_SAL = "estudos-lotes-v1", LOTES_ITER = 200000, LOTES_MAGICO = "ELT1", LOTES_IMG = "ELI1";
+const ID_IMG = /^[0-9a-f]{32}$/;
 const Lotes = {
     _k: null, _kTexto: null,
     async chave(texto) {
@@ -8142,9 +8159,55 @@ const Lotes = {
             throw new Error(`não foi possível baixar ${nome} (HTTP ${r.status})`);
         return this.abrir(await r.arrayBuffer(), texto);
     },
+    // os dois índices: de cada lote, a entrada de v2 quando ela é da mesma versão (hash) da de lotes/
     async indice(texto) {
-        const d = await this.baixar("indice.bin", texto);
-        return d && Array.isArray(d.lotes) ? d.lotes.filter((l) => l && l.id && l.arquivo && /^[\w.-]+$/.test(l.arquivo)) : [];
+        const [d1, d2] = await Promise.all([this.baixar("indice.bin", texto), this.baixar("v2/indice.bin", texto).catch(() => null)]);
+        const valida = (l) => l && l.id && l.arquivo && /^[\w.-]+$/.test(l.arquivo);
+        const v2 = new Map((d2 && Array.isArray(d2.lotes) ? d2.lotes : []).filter(valida).map((l) => [l.id, l]));
+        return (d1 && Array.isArray(d1.lotes) ? d1.lotes : []).filter(valida).map((l) => {
+            const x = v2.get(l.id);
+            return x && x.hash === l.hash ? { ...x, pasta: "v2/" } : l;
+        });
+    },
+    // uma imagem de v2/img: "ELI1" + nonce (12 bytes) + imagem cifrada; o id entra nos dados autenticados
+    async imagem(id, texto) {
+        if (!ID_IMG.test(id))
+            throw new Error("imagem de lote com id inválido");
+        const r = await fetch(`lotes/v2/img/${id}.bin`); // o conteúdo de um id nunca muda: o cache do navegador vale
+        if (!r.ok)
+            throw new Error(`não foi possível baixar uma imagem do lote (HTTP ${r.status})`);
+        const b = new Uint8Array(await r.arrayBuffer()), enc = new TextEncoder(), mag = enc.encode(LOTES_IMG);
+        if (b.length < 32 || mag.some((x, i) => b[i] !== x))
+            throw new Error("arquivo de imagem de lote inválido");
+        let claro;
+        try {
+            claro = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b.slice(4, 16), additionalData: enc.encode(LOTES_IMG + id) }, await this.chave(texto), b.slice(16)));
+        }
+        catch {
+            throw new Error("a chave dos lotes não abre uma imagem do lote");
+        }
+        return claro;
+    },
+    // grava uma imagem de v2 (comprimida, como na importação) com o id, para não baixá-la de novo; nomes: todos os
+    // nomes com esse conteúdo (a mesma imagem citada com dois nomes é baixada uma vez só)
+    async guardarImagem(nomes, id, texto, sincronizar) {
+        const b = await this.imagem(id, texto), blob = await comprimirImagem(new Blob([b], { type: tipoImagem(b, nomes[0]) }));
+        for (const nome of nomes)
+            await Cartoes.guardarMidia(nome, blob, sincronizar, id);
+    },
+    // imagens de um lote v2 que este aparelho não tem com o mesmo id ({nome: [id, bytes]} -> [[id, [nomes]], ...])
+    async imagensFaltando(mapa, soAsQueExistem = false) {
+        const porId = new Map();
+        for (const [nome, v] of Object.entries(mapa || {})) {
+            const id = Array.isArray(v) ? v[0] : v;
+            if (!ID_IMG.test(String(id)))
+                continue;
+            const m = await BancoCartoes.ler("midia", nome).catch(() => null);
+            if ((m && m.lote === id) || (soAsQueExistem && !m))
+                continue;
+            (porId.get(id) || porId.set(id, []).get(id)).push(nome);
+        }
+        return [...porId];
     },
     pendentes(lista, feitos) { return lista.filter((l) => (feitos || {})[l.id] !== l.hash); },
     // Nota: id fixo pelo GUID do lote. Reenviar um lote corrigido troca o texto e mantém o agendamento e as respostas.
@@ -8211,16 +8274,35 @@ const Lotes = {
     },
     async importar(meta, texto, progresso = (_m) => { }) {
         progresso(`Baixando ${meta.titulo || meta.id}…`);
-        const d = await this.baixar(meta.arquivo, texto);
+        const d = await this.baixar((meta.pasta || "") + meta.arquivo, texto);
         if (!d || d.formato !== "lote-estudos" || d.id !== meta.id)
             throw new Error(`o arquivo do lote ${meta.id} não confere com o índice`);
-        const nomes = Object.keys(d.midia || {});
-        for (let i = 0; i < nomes.length; i++) {
-            if (i % 5 === 0)
-                progresso(`Imagens ${i + 1} de ${nomes.length}…`);
-            const bin = Uint8Array.from(atob(d.midia[nomes[i]]), (ch) => ch.charCodeAt(0));
-            const tipo = bin[0] === 0x89 ? "image/png" : bin[0] === 0xff ? "image/jpeg" : bin[8] === 0x57 && bin[9] === 0x45 ? "image/webp" : tipoPeloNome(nomes[i]);
-            await Cartoes.guardarMidia(nomes[i], await comprimirImagem(new Blob([bin], { type: tipo })));
+        let imagens = 0, imagensIguais = 0;
+        if (d.versao === 2) {
+            // v2: só as imagens que este aparelho não tem com o mesmo id, 4 de cada vez
+            const alvo = await this.imagensFaltando(d.imagens);
+            imagens = alvo.reduce((s, [, nomes]) => s + nomes.length, 0);
+            imagensIguais = Object.keys(d.imagens || {}).length - imagens;
+            let i = 0, feitas = 0;
+            const trabalhar = async () => {
+                while (i < alvo.length) {
+                    const [id, nomes] = alvo[i++];
+                    await this.guardarImagem(nomes, id, texto, true);
+                    if (++feitas % 5 === 0)
+                        progresso(`${meta.titulo || meta.id}: imagens ${feitas} de ${alvo.length}…`);
+                }
+            };
+            await Promise.all(Array.from({ length: Math.min(4, alvo.length) }, trabalhar));
+        }
+        else {
+            const nomes = Object.keys(d.midia || {});
+            for (let i = 0; i < nomes.length; i++) {
+                if (i % 5 === 0)
+                    progresso(`Imagens ${i + 1} de ${nomes.length}…`);
+                const bin = Uint8Array.from(atob(d.midia[nomes[i]]), (ch) => ch.charCodeAt(0));
+                await Cartoes.guardarMidia(nomes[i], await comprimirImagem(new Blob([bin], { type: tipoImagem(bin, nomes[i]) })));
+            }
+            imagens = nomes.length;
         }
         const { notas, sairam, novas, editadas, corrigidas, apagadasVoce } = this.notasDoLote(d);
         for (let i = 0; i < notas.length; i += 500) {
@@ -8230,8 +8312,58 @@ const Lotes = {
         if (sairam.length)
             await Cartoes.salvarNotas(sairam, true, false);
         Cartoes._emit();
-        return { notas: notas.length, novas, atualizadas: notas.length - novas, removidas: sairam.length, imagens: nomes.length,
+        return { notas: notas.length, novas, atualizadas: notas.length - novas, removidas: sairam.length, imagens, imagensIguais,
             editadas, corrigidas, apagadasVoce };
+    },
+    // Lotes já importados nesta conta (em qualquer aparelho): as imagens deste aparelho passam a ser as do lote v2, com
+    // o id. Vale para as que vieram de uma importação anterior à 3.0 ou da nuvem (sem id) e para as corrigidas numa
+    // importação feita em outro aparelho (id antigo). Uma vez por versão de cada lote, em segundo plano, fora dos dados
+    // móveis; a imagem que falta neste aparelho continua vindo quando o cartão aparece.
+    _conferindo: false,
+    async conferirImagens(texto, feitos, lista = null) {
+        if (this._conferindo || !texto || !navigator.onLine || dadosMoveis())
+            return null;
+        this._conferindo = true;
+        const r = { lotes: 0, baixadas: 0 };
+        try {
+            const vistos = { ...((await BancoCartoes.ler("meta", "lotesConferidos").catch(() => null)) || {}) };
+            // tudo conferido nesta versão dos lotes: nem baixa o índice
+            if (Object.entries(feitos || {}).every(([id, h]) => vistos[id] === h))
+                return r;
+            lista = lista || await this.indice(texto);
+            // lote que saiu do índice não tem o que conferir
+            let saiu = false;
+            Object.entries(feitos || {}).forEach(([id, h]) => { if (!lista.some((l) => l.id === id) && vistos[id] !== h) {
+                vistos[id] = h;
+                saiu = true;
+            } });
+            if (saiu)
+                await BancoCartoes.gravar("meta", [["lotesConferidos", vistos]]);
+            for (const l of lista) {
+                if (!l.pasta || (feitos || {})[l.id] !== l.hash || vistos[l.id] === l.hash)
+                    continue;
+                const d = await this.baixar(l.pasta + l.arquivo, texto);
+                if (!d || d.versao !== 2 || d.id !== l.id)
+                    continue;
+                for (const [id, nomes] of await this.imagensFaltando(d.imagens, true)) {
+                    if (dadosMoveis() || !navigator.onLine)
+                        return r;
+                    await this.guardarImagem(nomes, id, texto, false);
+                    r.baixadas++;
+                    await new Promise((ok) => setTimeout(ok, 20)); // sem travar a tela durante o estudo
+                }
+                vistos[l.id] = l.hash;
+                r.lotes++;
+                await BancoCartoes.gravar("meta", [["lotesConferidos", vistos]]);
+            }
+            return r;
+        }
+        catch {
+            return r;
+        }
+        finally {
+            this._conferindo = false;
+        }
     },
 };
 /* ============================================================
@@ -9319,7 +9451,7 @@ function LotesClaude({ cfg, setCfg, concluido, blocos = [] }) {
     const importar = async (alvo, substituir = false) => {
         setOcupado(true);
         setErro("");
-        let tot = { notas: 0, novas: 0, atualizadas: 0, removidas: 0, imagens: 0, editadas: 0, corrigidas: 0, apagadasVoce: 0 };
+        let tot = { notas: 0, novas: 0, atualizadas: 0, removidas: 0, imagens: 0, imagensIguais: 0, editadas: 0, corrigidas: 0, apagadasVoce: 0 };
         try {
             for (const l of alvo) {
                 const r = await Lotes.importar(l, chave, setMsg);
@@ -9328,7 +9460,9 @@ function LotesClaude({ cfg, setCfg, concluido, blocos = [] }) {
             }
             const ret = substituir ? await retirar() : "";
             refazerAssociacao(substituir);
-            setMsg(`Importado: ${tot.notas} notas (${tot.novas} novas, ${tot.atualizadas} atualizadas${tot.removidas ? `, ${tot.removidas} retiradas` : ""}), ${tot.imagens} imagens.`
+            const n = (x) => x.toLocaleString("pt-BR");
+            setMsg(`Importado: ${n(tot.notas)} notas (${n(tot.novas)} novas, ${n(tot.atualizadas)} atualizadas${tot.removidas ? `, ${n(tot.removidas)} retiradas` : ""}), `
+                + `${n(tot.imagens)} ${tot.imagens === 1 ? "imagem baixada" : "imagens baixadas"}${tot.imagensIguais ? ` (${n(tot.imagensIguais)} já estavam no aparelho)` : ""}.`
                 + (tot.editadas ? ` ${tot.editadas} editados por você mantidos (a versão nova do Claude fica no editor).` : "")
                 + (tot.corrigidas ? ` ${tot.corrigidas} que você marcou como mal feitos voltaram corrigidos.` : "")
                 + (tot.apagadasVoce ? ` ${tot.apagadasVoce} apagados por você continuam fora.` : "") + ret);
@@ -9341,7 +9475,9 @@ function LotesClaude({ cfg, setCfg, concluido, blocos = [] }) {
         setOcupado(false);
     };
     // 2.9.3: com 2 lotes ou mais, o botão "Importar todos" vem primeiro e a lista fica recolhida
-    const varios = pend.length > 1, tamTotal = pend.reduce((s, l) => s + (l.tamanho || 0), 0);
+    // download estimado: em v2, o texto, mais as imagens só na primeira importação (numa correção vêm só as que mudaram)
+    const tamLote = (l) => (l.tamanho || 0) + (l.pasta && !(cc.lotes || {})[l.id] ? l.tamImagens || 0 : 0);
+    const varios = pend.length > 1, tamTotal = pend.reduce((s, l) => s + tamLote(l), 0), soMudou = pend.some((l) => l.pasta && (cc.lotes || {})[l.id]);
     const corrigidos = pend.filter((l) => (cc.lotes || {})[l.id]).length;
     const botaoTodos = pend.length > 0 && (varios || mostrarAntigos) && React.createElement("button", { disabled: ocupado, style: { ...BOTAO, width: "100%", marginTop: 12, minHeight: 44 }, onClick: () => importar(pend, mostrarAntigos && escolhidos.length > 0) },
         varios ? `Importar todos (${pend.length})` : "Importar",
@@ -9356,7 +9492,8 @@ function LotesClaude({ cfg, setCfg, concluido, blocos = [] }) {
             " ",
             pend.reduce((s, l) => s + (l.cartoes || 0), 0).toLocaleString("pt-BR"),
             " cart\u00F5es",
-            tamTotal ? ` · ${fmtTam(tamTotal)} para baixar` : ""),
+            tamTotal ? ` · ${soMudou ? "cerca de " : ""}${fmtTam(tamTotal)} para baixar` : "",
+            soMudou ? " (das imagens, só as que mudaram)" : ""),
         !mostrarAntigos && botaoTodos,
         varios && React.createElement("button", { onClick: () => setVerLotes((v) => !v), style: { border: "none", background: "none", color: C.acento, fontSize: 12.5,
                 cursor: "pointer", fontFamily: SANS, padding: "12px 0", minHeight: 44, display: "block" } }, verLotes ? "Esconder a lista" : `Ver os ${pend.length} lotes`),
@@ -9367,7 +9504,7 @@ function LotesClaude({ cfg, setCfg, concluido, blocos = [] }) {
                     l.cartoes || 0,
                     " cart\u00F5es",
                     l.imagens ? ` · ${l.imagens} imagens` : "",
-                    l.tamanho ? ` · ${fmtTam(l.tamanho)}` : "",
+                    tamLote(l) ? ` · ${fmtTam(tamLote(l))}` : "",
                     (cc.lotes || {})[l.id] ? " · versão corrigida" : "")),
             React.createElement("button", { disabled: ocupado, style: { ...BOTAO2, padding: "0 14px", minHeight: 44, fontSize: 12.5 }, onClick: () => importar([l]) }, "Importar")))),
         mostrarAntigos && React.createElement("div", { style: { marginTop: pend.length ? 14 : 8, paddingTop: pend.length ? 12 : 0, borderTop: pend.length ? `1px solid ${C.line}` : "none" } },
@@ -9482,7 +9619,7 @@ function PainelCartoes({ cfg, setCfg, estudar, editar, blocos }) {
         React.createElement("div", { style: { ...CARTAO, marginBottom: 10 } },
             React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "baseline" } },
                 React.createElement("span", { style: { fontFamily: SERIF, fontSize: 18 } }, "Flashcards de hoje"),
-                React.createElement("span", { style: { fontSize: 11.5, color: C.ink2 } }, r.feitosHoje ? `${r.feitosHoje} respostas hoje` : "")),
+                React.createElement("span", { style: { fontSize: 11.5, color: C.ink2 } }, r.feitosHoje ? `${r.feitosHoje} ${r.feitosHoje === 1 ? "resposta" : "respostas"} hoje` : "")),
             r.total === 0 ? React.createElement("div", { style: nota(6) }, "Nenhum cart\u00E3o ainda. Importe a cole\u00E7\u00E3o do Anki ou crie o primeiro cart\u00E3o.") : React.createElement(React.Fragment, null,
                 React.createElement("div", { style: { display: "flex", gap: 16, marginTop: 8, fontSize: 13 } },
                     React.createElement("span", null,

@@ -9,7 +9,8 @@
 // arquivos comuns de nome de lote, sem pastas. A lista sha256 tem uma linha só, a do .tar; conferido o .tar, os
 // arquivos de dentro seguem as mesmas conferências da pasta.
 //
-// Sem --publicar só confere e imprime o resumo. Com --publicar, copia para lotes/ só os arquivos da lista, confere o
+// Sem --publicar só confere e imprime o resumo. Com --publicar, copia para lotes/ só os arquivos da lista, atualiza
+// lotes/v2 (o formato que o app 3.0 baixa, com as imagens em arquivos separados: ver lotes_v2.mjs), confere o
 // git status, faz commit e push no main. Erros bloqueiam sempre; alertas (GUID removido ou posição mudada) só passam
 // com --aceitar-alertas, quando o pedido os descreve. A chave é lida do arquivo e nunca é impressa.
 // Saída: uma linha "RESUMO {json}" no fim; código 0 = ok, 1 = erro de uso, 2 = conferência falhou, 3 = git falhou.
@@ -20,6 +21,7 @@ import zlib from 'node:zlib';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { gerarV2 } from './lotes_v2.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LOTES = path.join(REPO, 'lotes');
@@ -40,6 +42,7 @@ if ((!pasta === !pacote) || !shaArq || !chaveArq) { resumo.erros.push('uso: --pa
 const chaveTxt = fs.readFileSync(chaveArq, 'utf8').trim();
 if (chaveTxt.length < 16) { resumo.erros.push('chave vazia ou curta demais'); sair(1); }
 const chave = crypto.pbkdf2Sync(chaveTxt, 'estudos-lotes-v1', 200000, 32, 'sha256');
+const chaveImg = crypto.pbkdf2Sync(chaveTxt, 'estudos-lotes-img-v1', 200000, 32, 'sha256');
 
 // 1. lista sha256 ("<hash>  <arquivo>"), só nomes simples de lotes/
 const NOME_LOTE = /^(indice|\d\d-[a-z0-9-]+)\.bin$/;
@@ -157,17 +160,24 @@ if (resumo.erros.length) sair(2);
 if (!flag('--publicar')) sair(0);
 if (resumo.alertas.length && !flag('--aceitar-alertas')) { resumo.erros.push('há alertas: publique com --aceitar-alertas só se o pedido os descrever'); sair(2); }
 
-// 4. publica: copia só os arquivos da lista, confere o git status e a ausência da chave, commit e push
+// 4. publica: copia só os arquivos da lista, atualiza lotes/v2, confere o git status e a ausência da chave, commit e push
 const mensagem = opt('--mensagem');
 if (!mensagem) { resumo.erros.push('--mensagem é obrigatória com --publicar'); sair(1); }
+const desfazer = () => { git('checkout', '--', '.'); git('clean', '-fdq', '--', 'lotes'); };
 try {
   for (const { nome } of lista) fs.copyFileSync(path.join(pasta, nome), path.join(LOTES, nome));
+  try {
+    const v = gerarV2(LOTES, { aes: chave, mac: chaveImg });
+    resumo.v2 = { lotes: v.lotes, convertidos: v.convertidos.length, imagensNovas: v.imagensNovas, imagensRemovidas: v.imagensRemovidas };
+    console.log(`lotes/v2: ${v.convertidos.length} lote(s) convertido(s), ${v.imagensNovas} imagem(ns) nova(s), ${v.imagensRemovidas} removida(s)`);
+  } catch (e) { desfazer(); resumo.erros.push('lotes/v2: ' + e.message); sair(2); }
   const mudou = alterados();
-  const fora = mudou.filter((f) => !lista.some(({ nome }) => f === 'lotes/' + nome));
-  if (fora.length) { git('checkout', '--', '.'); resumo.erros.push('git status mostra arquivos fora da lista: ' + fora.join(', ')); sair(3); }
+  // além dos arquivos da lista, só lotes/v2 (texto, índice e imagens gerados a partir deles)
+  const fora = mudou.filter((f) => !lista.some(({ nome }) => f === 'lotes/' + nome) && !f.startsWith('lotes/v2/'));
+  if (fora.length) { desfazer(); resumo.erros.push('git status mostra arquivos fora da lista: ' + fora.join(', ')); sair(3); }
   if (!mudou.length) { resumo.erros.push('nada mudou: os arquivos já estão publicados'); sair(2); }
-  let achouChave = true; try { git('grep', '-q', '-F', chaveTxt); } catch { achouChave = false; }
-  if (achouChave) { git('checkout', '--', '.'); resumo.erros.push('o texto da chave aparece no repositório: nada foi publicado'); sair(3); }
+  let achouChave = true; try { git('grep', '-q', '-F', '--untracked', chaveTxt); } catch { achouChave = false; }
+  if (achouChave) { desfazer(); resumo.erros.push('o texto da chave aparece no repositório: nada foi publicado'); sair(3); }
   git('add', '--', ...mudou);
   const cfgGit = (k) => { try { return git('config', k); } catch { return ''; } };
   git('-c', 'user.name=' + (cfgGit('user.name') || 'Claude'), '-c', 'user.email=' + (cfgGit('user.email') || 'noreply@anthropic.com'), 'commit', '-q', '-m', mensagem);

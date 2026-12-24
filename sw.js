@@ -1,8 +1,8 @@
 /* Service worker — deixa o app abrir sem internet e controla as atualizações.
    Para publicar uma nova versão: altere VERSAO aqui e em version.json (e APP_VERSION no app). */
-const VERSAO = "2.9.3";
+const VERSAO = "3.0.0";
 const CACHE = "estudos-" + VERSAO;
-const FB = "https://www.gstatic.com/firebasejs/10.14.1/";
+const FB = "https://www.gstatic.com/firebasejs/13.3.0/";
 // sem estes o app não abre: a versão nova só é instalada se todos vierem
 const ESSENCIAIS = ["./", "./index.html", "./app.min.js", "./vendor/react.js", "./firebase-config.js", "./manifest.webmanifest"];
 // ícones e leitor da coleção do Anki (pasta do AnkiDroid / arquivo exportado), para funcionar também sem internet:

@@ -1,1 +1,1 @@
-{"versao": "2.9.3", "notas": "Botões e caixas de marcar maiores (44 px), cabeçalho da Semana compacto, botão + que some ao rolar, \"Importar todos\" no alto dos Lotes do Claude, fontes maiores e política de segurança de conteúdo na página."}
+{"versao": "3.0.0", "notas": "Lotes do Claude: numa correção, só o texto e as imagens que mudaram são baixados (imagens em arquivos separados). Código em módulos e Firebase 13.3.0."}
